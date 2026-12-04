@@ -1,164 +1,169 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { RESIDENCES } from './data/residences';
-import { TRANSLATIONS } from './data/translations';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  DEFAULT_UNIT_36_ID,
+  RESIDENCES_36,
+  getResidence36ById,
+} from './data/residences36';
 import type {
-  Currency,
-  DepositHoldRecord,
-  Language,
-  MortgageInputs,
-  Residence,
-  ThemeMode,
-  VipPassRecord,
-} from './types/proptech';
-import { computeResidenceMonthlyMaintenance } from './engines/residenceEngine';
+  ActiveEscrowHold,
+  CameraMode,
+  CurrencyCode,
+  KinetixStudioState,
+  LandmarkId,
+  MeasurementPin,
+  OverlayMode,
+  SeasonId,
+  SightlineLandmarkId,
+  StagingStyle,
+} from './types/studioContract';
+import type { Language, ThemeMode, VipPassRecord } from './types/proptech';
 import {
-  analyzeMortgageAndRoi,
-  computeInterestRateStressTest,
-} from './engines/mortgageEngine';
+  DEFAULT_FILTER_36,
+  computeResidenceMonthlyMaintenance,
+  filterAndSortResidences36,
+  type Residence36FilterState,
+} from './engines/residenceEngine';
+import { computeStagingFitOutBom } from './engines/floorplanCadEngine';
+import { evaluateVietnamBankFinance } from './engines/mortgageEngine';
 import {
-  loadDepositHolds,
+  probeSameOriginLiveApi,
+  resolveInitialApiMode,
+  submitEscrowHold,
+  type EscrowLockApiResponse,
+} from './engines/apiClient';
+import {
   loadShortlistIds,
   loadVipPasses,
-  saveDepositHolds,
   saveShortlistIds,
-  saveVipPasses,
-  upsertVipPass,
 } from './engines/vaultStorageEngine';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { Footer } from './components/Footer';
-import {
-  StudioShortcutLegend,
-  type StudioShortcutItem,
-} from './components/StudioShortcutLegend';
-import {
-  dispatchWave9StageControl,
-  extractShortcutEventLike,
-  resolveStudioShortcut,
-} from './engines/wave9Studio';
+import type { VietnamFinanceControlsState } from './components/MortgageSimulator';
 
+// Strictly lazy-loaded deep workbench studios (keeps initial entry JS <= 55 kB!)
 const ResidenceExplorer = lazy(() =>
   import('./components/ResidenceExplorer').then((m) => ({ default: m.ResidenceExplorer }))
 );
-
-const SolarDaylightLab = lazy(() =>
-  import('./components/SolarDaylightLab').then((m) => ({ default: m.SolarDaylightLab }))
+const FloorplanStudio = lazy(() =>
+  import('./components/FloorplanStudio').then((m) => ({ default: m.FloorplanStudio }))
 );
-const SaigonYieldMapLab = lazy(() =>
-  import('./components/SaigonYieldMapLab').then((m) => ({ default: m.SaigonYieldMapLab }))
+const BalconySightlineLab = lazy(() =>
+  import('./components/BalconySightlineLab').then((m) => ({ default: m.BalconySightlineLab }))
 );
 const MortgageSimulator = lazy(() =>
   import('./components/MortgageSimulator').then((m) => ({ default: m.MortgageSimulator }))
 );
+const SaigonYieldMapLab = lazy(() =>
+  import('./components/SaigonYieldMapLab').then((m) => ({ default: m.SaigonYieldMapLab }))
+);
 const ComparisonDrawer = lazy(() =>
   import('./components/ComparisonDrawer').then((m) => ({ default: m.ComparisonDrawer }))
-);
-const ViewingSchedulerModal = lazy(() =>
-  import('./components/ViewingSchedulerModal').then((m) => ({ default: m.ViewingSchedulerModal }))
 );
 const VipVaultDrawer = lazy(() =>
   import('./components/VipVaultDrawer').then((m) => ({ default: m.VipVaultDrawer }))
 );
 const ReservationDepositModal = lazy(() =>
-  import('./components/ReservationDepositModal').then((m) => ({ default: m.ReservationDepositModal }))
+  import('./components/ReservationDepositModal').then((m) => ({
+    default: m.ReservationDepositModal,
+  }))
 );
 const PrintableDossier = lazy(() =>
   import('./components/PrintableDossier').then((m) => ({ default: m.PrintableDossier }))
 );
 
-const INITIAL_RESIDENCE = RESIDENCES[10]; // K-40P Obsidian Sky Penthouse (Available, Floor 40)
-const VALID_RESIDENCE_IDS = RESIDENCES.map((r) => r.id);
+const VALID_UNIT_IDS = RESIDENCES_36.map((u) => u.id);
+const ESCROW_HOLDS_V6_KEY = 'kinetix_v6_active_escrow_holds';
 
-function createInputsFromResidence(unit: Residence, prev?: MortgageInputs): MortgageInputs {
-  return {
-    propertyPriceVnd: unit.priceVnd,
-    downPaymentPct: prev?.downPaymentPct ?? 30,
-    loanTermYears: prev?.loanTermYears ?? 20,
-    annualInterestRatePct: prev?.annualInterestRatePct ?? 7.2,
-    estimatedMonthlyRentVnd: unit.estMonthlyRentVnd,
-    monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(unit),
-    annualAppreciationPct: prev?.annualAppreciationPct ?? 6.0,
-  };
+function loadActiveHoldsV6(): Record<string, ActiveEscrowHold> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(ESCROW_HOLDS_V6_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, ActiveEscrowHold>;
+    const now = Date.now();
+    const cleaned: Record<string, ActiveEscrowHold> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v.holdId === 'string' && typeof v.expiresAtMs === 'number' && v.expiresAtMs > now) {
+        cleaned[k] = v;
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
 }
 
-const SectionSkeleton: React.FC = () => (
+const StudioBandFallback: React.FC = () => (
   <div
-    className="no-print border-t py-16"
+    className="no-print border-b py-12"
     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
     aria-hidden="true"
   >
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div className="h-3 w-40 rounded-sm" style={{ backgroundColor: 'var(--border-subtle)' }} />
-      <div className="mt-4 h-8 w-80 max-w-full rounded-sm" style={{ backgroundColor: 'var(--border-subtle)' }} />
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="h-72 border lg:col-span-7" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)' }} />
-        <div className="h-72 border lg:col-span-5" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)' }} />
-      </div>
+    <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
+      <div className="h-3 w-48 rounded-sm" style={{ backgroundColor: 'var(--border-subtle)' }} />
+      <div className="mt-3 h-7 w-80 max-w-full rounded-sm" style={{ backgroundColor: 'var(--border-subtle)' }} />
+      <div className="mt-6 h-64 rounded-sm border" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)' }} />
     </div>
   </div>
 );
 
-const KINETIX_SECTION_IDS = [
-  'top',
-  'tower-explorer',
-  'solar-lab',
-  'mortgage-simulator',
-] as const;
-
-const KINETIX_SHORTCUT_ITEMS: readonly StudioShortcutItem[] = [
-  { keys: '1-4', labelEn: 'Jump Core Sections', labelVi: 'Chuyển nhanh phân khu' },
-  { keys: 'Space', labelEn: 'Play / Pause 3D Tower', labelVi: 'Chạy / Tạm dừng Tháp 3D' },
-  { keys: 'R', labelEn: 'Reset 3D Camera', labelVi: 'Đặt lại góc nhìn 3D' },
-  { keys: 'L', labelEn: 'Toggle EN / VI', labelVi: 'Đổi ngôn ngữ EN / VI' },
-  { keys: '?', labelEn: 'Shortcut Legend', labelVi: 'Bảng phím tắt' },
-];
-
 export const App: React.FC = () => {
-  const [lang, setLang] = useState<Language>('vi');
-  const [currency, setCurrency] = useState<Currency>('VND');
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(DEFAULT_UNIT_36_ID);
+  const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Residence36FilterState>(DEFAULT_FILTER_36);
+  const [comparisonUnitIds, setComparisonUnitIds] = useState<string[]>(['knx-14sv', 'knx-24sv', 'knx-28p']);
+  const [highlightCompareIn3D, setHighlightCompareIn3D] = useState<boolean>(false);
+  const [reservedUnitIds, setReservedUnitIds] = useState<Record<string, ActiveEscrowHold>>(loadActiveHoldsV6);
+  const [idempotencyLedger, setIdempotencyLedger] = useState<
+    Record<string, { unitId: string; depositAmountVnd: number; receipt: EscrowLockApiResponse }>
+  >({});
+
+  const [activeStagingStyle, setActiveStagingStyle] = useState<StagingStyle>('quiet-luxury');
+  const [activeFloorplanRoomId, setActiveFloorplanRoomId] = useState<string | null>('living');
+  const [measurementPins, setMeasurementPins] = useState<MeasurementPin[]>([]);
+  const [cutawayFloor, setCutawayFloor] = useState<number | null>(null);
+
+  // Default hero arrival: 17:15 (17.25) Saigon Golden Hour, Pure ArchViz
+  const [timeOfDayHours, setTimeOfDayHours] = useState<number>(17.25);
+  const [season, setSeason] = useState<SeasonId>('vernal');
+  const [cameraMode, setCameraMode] = useState<CameraMode>('aerial');
+  const [showSightlineLasers, setShowSightlineLasers] = useState<boolean>(false);
+  const [activeSightlineLandmarkId, setActiveSightlineLandmarkId] = useState<SightlineLandmarkId>(null);
+  const [overlayMode, setOverlayMode] = useState<OverlayMode>('archviz-pure');
+
+  const [currency, setCurrency] = useState<CurrencyCode>('VND');
+  const [lang, setLang] = useState<Language>('en');
   const [theme, setTheme] = useState<ThemeMode>('light');
-  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [apiMode, setApiMode] = useState<'live' | 'deterministic-twin'>(resolveInitialApiMode);
 
-  const [selectedResidence, setSelectedResidence] = useState<Residence>(INITIAL_RESIDENCE);
-  const [compareIds, setCompareIds] = useState<string[]>(['knx-28a', 'knx-40p']);
-  const [isCompareOpen, setIsCompareOpen] = useState(false);
-
-  // Persistent VIP Shortlist, Private Viewing Passes & Deposit Holds (localStorage)
+  // Persistent VIP Vault
   const [shortlistIds, setShortlistIds] = useState<string[]>(() =>
-    loadShortlistIds(VALID_RESIDENCE_IDS)
+    loadShortlistIds(VALID_UNIT_IDS)
   );
-  const [vipPasses, setVipPasses] = useState<VipPassRecord[]>(() => loadVipPasses());
-  const [depositHolds, setDepositHolds] = useState<DepositHoldRecord[]>(() => loadDepositHolds());
+  const [vipPasses] = useState<VipPassRecord[]>(() => loadVipPasses());
 
+  // Slide-over drawers & modals (NEVER unmount the persistent 3D stage!)
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isVaultOpen, setIsVaultOpen] = useState(false);
-  const [vaultTab, setVaultTab] = useState<'shortlist' | 'passes'>('shortlist');
+  const [escrowModalUnitId, setEscrowModalUnitId] = useState<string | null>(null);
 
-  // Mortgage Simulator + Floating-Rate Stress Test + DTI Underwriting
-  const [isCustomSimMode, setIsCustomSimMode] = useState(false);
-  const [simInputs, setSimInputs] = useState<MortgageInputs>(() =>
-    createInputsFromResidence(INITIAL_RESIDENCE)
-  );
-  const [rateShockPct, setRateShockPct] = useState<number>(2);
-  const [monthlyIncomeVnd, setMonthlyIncomeVnd] = useState<number>(950_000_000);
+  // Vietnam 5-Bank Finance Workbench Controls
+  const [financeControls, setFinanceControls] = useState<VietnamFinanceControlsState>({
+    bankId: 'VCB',
+    downPaymentPct: 30,
+    loanTermYears: 20,
+    graceMonths: 12,
+    rateShockPct: 2,
+    earlyPrepayYear: 2,
+    annualAppreciationPct: 7.0,
+    monthlyIncomeVnd: 950_000_000,
+  });
 
-  // Private Viewing Scheduler & Techcombank VietQR Deposit Hold Modal
-  const [isSchedulerOpen, setIsSchedulerOpen] = useState(false);
-  const [schedulerUnit, setSchedulerUnit] = useState<Residence>(INITIAL_RESIDENCE);
-
-  const [isDepositOpen, setIsDepositOpen] = useState(false);
-  const [depositUnit, setDepositUnit] = useState<Residence>(INITIAL_RESIDENCE);
-  const [depositLinkedPassCode, setDepositLinkedPassCode] = useState<string | undefined>(undefined);
-
-  // Sync HTML theme class
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'light') {
-      root.classList.add('light');
-      root.classList.remove('dark');
-    } else {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    }
+    root.classList.toggle('dark', theme === 'dark');
+    root.classList.toggle('light', theme === 'light');
   }, [theme]);
 
   useEffect(() => {
@@ -166,149 +171,223 @@ export const App: React.FC = () => {
   }, [lang]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      // Preserve focused 3D stage's own 1/2/3 camera preset shortcuts
-      if (
-        target?.closest?.('[data-testid="saigon-sky-tower-3d-stage"]') &&
-        ['1', '2', '3'].includes(e.key)
-      ) {
-        return;
-      }
-      const action = resolveStudioShortcut(
-        extractShortcutEventLike(e),
-        KINETIX_SECTION_IDS.length,
-        shortcutHelpOpen
-      );
-      if (!action) return;
-      if (action.type === 'toggle-pause') {
-        e.preventDefault();
-        dispatchWave9StageControl('toggle-pause');
-      } else if (action.type === 'reset-camera') {
-        dispatchWave9StageControl('reset-camera');
-      } else if (action.type === 'toggle-lang') {
-        setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
-      } else if (action.type === 'toggle-help') {
-        e.preventDefault();
-        setShortcutHelpOpen((prev) => !prev);
-      } else if (action.type === 'close-help') {
-        setShortcutHelpOpen(false);
-      } else if (action.type === 'section') {
-        const targetId = KINETIX_SECTION_IDS[action.index - 1];
-        if (targetId) {
-          document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shortcutHelpOpen]);
-
-  // Persist Shortlist, VIP Passes & Deposit Holds to localStorage
-  useEffect(() => {
     saveShortlistIds(shortlistIds);
   }, [shortlistIds]);
 
   useEffect(() => {
-    saveVipPasses(vipPasses);
-  }, [vipPasses]);
-
-  useEffect(() => {
-    saveDepositHolds(depositHolds);
-  }, [depositHolds]);
-
-  // Keep simulator synced when user picks a residence (unless explicitly in custom mode)
-  useEffect(() => {
-    if (!isCustomSimMode) {
-      setSimInputs((prev) => createInputsFromResidence(selectedResidence, prev));
+    try {
+      window.localStorage.setItem(ESCROW_HOLDS_V6_KEY, JSON.stringify(reservedUnitIds));
+    } catch {
+      // ignore storage quota
     }
-  }, [selectedResidence, isCustomSimMode]);
+  }, [reservedUnitIds]);
 
-  const copy = TRANSLATIONS[lang];
-
-  const availableCount = useMemo(
-    () => RESIDENCES.filter((r) => r.status === 'AVAILABLE').length,
-    []
+  const selectedUnit = useMemo(
+    () => getResidence36ById(selectedUnitId) ?? RESIDENCES_36[RESIDENCES_36.length - 1],
+    [selectedUnitId]
   );
 
-  const compareResidences = useMemo(
+  const filteredUnits = useMemo(
+    () => filterAndSortResidences36(RESIDENCES_36, filters, reservedUnitIds, shortlistIds),
+    [filters, reservedUnitIds, shortlistIds]
+  );
+
+  const filteredUnitIds = useMemo(
+    () => new Set(filteredUnits.map((u) => u.id)),
+    [filteredUnits]
+  );
+
+  // Merged 20-Field KinetixStudioState shared with SaigonSkyTower3DStage
+  const studioState: KinetixStudioState = useMemo(
+    () => ({
+      selectedUnitId: selectedUnit.id,
+      hoveredUnitId,
+      filteredUnitIds,
+      comparisonUnitIds,
+      highlightCompareIn3D,
+      reservedUnitIds,
+      activeStagingStyle,
+      activeFloorplanRoomId,
+      measurementPins,
+      cutawayFloor,
+      timeOfDayHours,
+      season,
+      cameraMode,
+      showSightlineLasers,
+      activeSightlineLandmarkId,
+      overlayMode,
+      currency,
+      lang,
+      theme,
+      apiMode,
+    }),
+    [
+      selectedUnit.id,
+      hoveredUnitId,
+      filteredUnitIds,
+      comparisonUnitIds,
+      highlightCompareIn3D,
+      reservedUnitIds,
+      activeStagingStyle,
+      activeFloorplanRoomId,
+      measurementPins,
+      cutawayFloor,
+      timeOfDayHours,
+      season,
+      cameraMode,
+      showSightlineLasers,
+      activeSightlineLandmarkId,
+      overlayMode,
+      currency,
+      lang,
+      theme,
+      apiMode,
+    ]
+  );
+
+  // Live Fit-Out BOM delta from Studio 2 feeds directly into Studio 4 Finance!
+  const stagingBom = useMemo(
+    () => computeStagingFitOutBom(selectedUnit, activeStagingStyle),
+    [selectedUnit, activeStagingStyle]
+  );
+
+  const financeResult = useMemo(
     () =>
-      compareIds
-        .map((id) => RESIDENCES.find((r) => r.id === id))
-        .filter((r): r is Residence => Boolean(r)),
-    [compareIds]
+      evaluateVietnamBankFinance({
+        propertyPriceVnd: selectedUnit.priceVnd,
+        downPaymentPct: financeControls.downPaymentPct,
+        loanTermYears: financeControls.loanTermYears,
+        bankId: financeControls.bankId,
+        graceMonths: financeControls.graceMonths,
+        rateShockPct: financeControls.rateShockPct,
+        earlyPrepayYear: financeControls.earlyPrepayYear,
+        estimatedMonthlyRentVnd: selectedUnit.estMonthlyRentVnd,
+        monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(selectedUnit),
+        annualAppreciationPct: financeControls.annualAppreciationPct,
+        monthlyIncomeVnd: financeControls.monthlyIncomeVnd,
+        fitOutBomVnd: stagingBom.totalFitOutDeltaVnd,
+        stagingStyle: activeStagingStyle,
+      }),
+    [selectedUnit, financeControls, stagingBom.totalFitOutDeltaVnd, activeStagingStyle]
   );
 
-  const analysis = useMemo(() => analyzeMortgageAndRoi(simInputs), [simInputs]);
-
-  const stressSummary = useMemo(
-    () => computeInterestRateStressTest(simInputs, rateShockPct, monthlyIncomeVnd),
-    [simInputs, rateShockPct, monthlyIncomeVnd]
+  const comparisonUnits = useMemo(
+    () =>
+      comparisonUnitIds
+        .map((id) => getResidence36ById(id))
+        .filter((u): u is NonNullable<typeof u> => Boolean(u)),
+    [comparisonUnitIds]
   );
 
-  const handleToggleCompare = (unitId: string) => {
-    setCompareIds((prev) => {
-      if (prev.includes(unitId)) {
-        return prev.filter((id) => id !== unitId);
-      }
-      if (prev.length >= 3) return prev;
+  const escrowModalUnit = useMemo(
+    () => (escrowModalUnitId ? getResidence36ById(escrowModalUnitId) ?? selectedUnit : selectedUnit),
+    [escrowModalUnitId, selectedUnit]
+  );
+
+  const jumpToSection = useCallback((id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const handleSelectUnit = useCallback((unitId: string) => {
+    const found = getResidence36ById(unitId);
+    if (!found) return;
+    setSelectedUnitId(found.id);
+    setMeasurementPins([]);
+    setActiveFloorplanRoomId('living');
+    setCutawayFloor((prev) => (prev !== null ? found.floor : null));
+  }, []);
+
+  const handleToggleCompare = useCallback((unitId: string) => {
+    setComparisonUnitIds((prev) => {
+      if (prev.includes(unitId)) return prev.filter((id) => id !== unitId);
+      if (prev.length >= 3) return [...prev.slice(1), unitId];
       return [...prev, unitId];
     });
-  };
+  }, []);
 
-  const handleToggleShortlist = (unitId: string) => {
+  const handleToggleShortlist = useCallback((unitId: string) => {
     setShortlistIds((prev) =>
       prev.includes(unitId) ? prev.filter((id) => id !== unitId) : [unitId, ...prev]
     );
-  };
+  }, []);
 
-  const handlePassIssued = (pass: VipPassRecord) => {
-    setVipPasses((prev) => upsertVipPass(prev, pass));
-  };
+  const handleAddMeasurementPin = useCallback((pin: MeasurementPin) => {
+    setMeasurementPins((prev) => [...prev.slice(-4), pin]);
+  }, []);
 
-  const handleSaveHoldRecord = (record: DepositHoldRecord) => {
-    setDepositHolds((prev) => [
-      record,
-      ...prev.filter((item) => item.holdId !== record.holdId),
-    ]);
-  };
+  const handleClearMeasurements = useCallback(() => {
+    setMeasurementPins([]);
+  }, []);
 
-  const handleBookViewing = (unit: Residence) => {
-    setSchedulerUnit(unit);
-    setIsSchedulerOpen(true);
-  };
+  const handleAimLandmarkPov = useCallback(
+    (landmarkId: LandmarkId) => {
+      setActiveSightlineLandmarkId(landmarkId);
+      setShowSightlineLasers(true);
+      setCutawayFloor(null);
+      setCameraMode('balcony-pov');
+      jumpToSection('top');
+    },
+    [jumpToSection]
+  );
 
-  const handleOpenDeposit = (unit: Residence, passCode?: string) => {
-    setDepositUnit(unit);
-    setDepositLinkedPassCode(passCode);
-    setIsDepositOpen(true);
-  };
+  const handleLaunch3DCutaway = useCallback(
+    (floor: number) => {
+      setCutawayFloor(floor);
+      setCameraMode('cutaway');
+      jumpToSection('top');
+    },
+    [jumpToSection]
+  );
 
-  const handleOpenVault = (tab: 'shortlist' | 'passes' = 'shortlist') => {
-    setVaultTab(tab);
-    setIsVaultOpen(true);
-  };
-
-  const handleSimulateResidence = (unit: Residence) => {
-    setSelectedResidence(unit);
-    setIsCustomSimMode(false);
-    setSimInputs((prev) => createInputsFromResidence(unit, prev));
-    document.getElementById('mortgage-simulator')?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const handleToggleSimMode = (custom: boolean) => {
-    setIsCustomSimMode(custom);
-    if (!custom) {
-      setSimInputs((prev) => createInputsFromResidence(selectedResidence, prev));
+  const handleProbeApiMode = useCallback(async () => {
+    if (apiMode === 'live') {
+      setApiMode('deterministic-twin');
+      return;
     }
-  };
+    const probe = await probeSameOriginLiveApi();
+    setApiMode(probe.reachable ? 'live' : 'deterministic-twin');
+  }, [apiMode]);
 
-  const handlePrintDossier = () => {
-    window.print();
-  };
+  const handleSubmitEscrowLock = useCallback(
+    async (params: {
+      idempotencyKey: string;
+      unitId: string;
+      buyerName: string;
+      buyerEmail: string;
+      depositAmountVnd: number;
+    }) => {
+      const outcome = await submitEscrowHold(
+        apiMode,
+        params.idempotencyKey,
+        {
+          unitId: params.unitId,
+          buyerName: params.buyerName,
+          buyerEmail: params.buyerEmail,
+          depositAmountVnd: params.depositAmountVnd,
+        },
+        reservedUnitIds,
+        idempotencyLedger
+      );
+      setReservedUnitIds(outcome.nextActiveHolds);
+      setIdempotencyLedger(outcome.nextIdempotencyLedger);
+      return outcome.response;
+    },
+    [apiMode, reservedUnitIds, idempotencyLedger]
+  );
+
+  const handleReleaseEscrowHold = useCallback((unitId: string) => {
+    setReservedUnitIds((prev) => {
+      const next = { ...prev };
+      delete next[unitId];
+      return next;
+    });
+  }, []);
+
+  const vaultCount = shortlistIds.length + Object.keys(reservedUnitIds).length + vipPasses.length;
 
   return (
     <div className="min-h-screen transition-colors" style={{ backgroundColor: 'var(--bg-primary)' }}>
+      {/* Compact <= 56px Luxury Masthead */}
       <Header
         lang={lang}
         setLang={setLang}
@@ -316,193 +395,224 @@ export const App: React.FC = () => {
         setCurrency={setCurrency}
         theme={theme}
         toggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        compareCount={compareIds.length}
-        vaultCount={shortlistIds.length + vipPasses.length}
+        apiMode={apiMode}
+        onProbeApiMode={handleProbeApiMode}
+        compareCount={comparisonUnitIds.length}
+        vaultCount={vaultCount}
         onOpenCompare={() => setIsCompareOpen(true)}
-        onOpenVault={() => handleOpenVault(vipPasses.length > 0 && shortlistIds.length === 0 ? 'passes' : 'shortlist')}
-        onOpenScheduler={() => handleBookViewing(selectedResidence)}
-        copy={copy.nav}
+        onOpenVault={() => setIsVaultOpen(true)}
+        onJumpSection={jumpToSection}
       />
 
       <main>
+        {/* PERSISTENT FULL-BLEED 3D HERO STAGE (>= 68% x >= 660px at 1440x900) */}
         <HeroSection
-          copy={copy.hero}
-          availableCount={availableCount}
-          totalCount={RESIDENCES.length}
-          residences={RESIDENCES}
-          selectedResidence={selectedResidence}
-          onSelectResidence={setSelectedResidence}
-          onOpenDeposit={(unit) => handleOpenDeposit(unit)}
-          onOpenScheduler={(unit) => handleBookViewing(unit ?? selectedResidence)}
-          currency={currency}
-          lang={lang}
-          theme={theme}
+          state={studioState}
+          residences={RESIDENCES_36}
+          selectedUnit={selectedUnit}
+          shortlistIds={shortlistIds}
+          onSelectUnit={handleSelectUnit}
+          onHoverUnit={setHoveredUnitId}
+          onChangeTime={setTimeOfDayHours}
+          onChangeSeason={setSeason}
+          onChangeCameraMode={setCameraMode}
+          onChangeCutawayFloor={setCutawayFloor}
+          onChangeOverlayMode={setOverlayMode}
+          onSelectLandmark={setActiveSightlineLandmarkId}
+          onToggleSightlines={setShowSightlineLasers}
+          onAddMeasurementPin={handleAddMeasurementPin}
+          onClearMeasurements={handleClearMeasurements}
+          onFocusRoom={setActiveFloorplanRoomId}
+          onOpenFloorplan={() => jumpToSection('floorplan-studio')}
+          onOpenFinance={() => jumpToSection('mortgage-simulator')}
+          onOpenSightlines={() => {
+            setShowSightlineLasers(true);
+            setActiveSightlineLandmarkId('ALL');
+            setCutawayFloor(null);
+            setCameraMode('balcony-pov');
+            jumpToSection('sightline-lab');
+          }}
+          onOpenEscrow={(uid) => setEscrowModalUnitId(uid)}
+          onToggleCompare={handleToggleCompare}
+          onToggleShortlist={handleToggleShortlist}
         />
 
-        <Suspense fallback={<SectionSkeleton />}>
+        {/* STUDIO 1: Unified 36-Unit 3D Tower & Floor-Stack Matrix (F04–F28) */}
+        <Suspense fallback={<StudioBandFallback />}>
           <ResidenceExplorer
-            residences={RESIDENCES}
-            selectedResidence={selectedResidence}
-            onSelectResidence={setSelectedResidence}
-            compareIds={compareIds}
-            onToggleCompare={handleToggleCompare}
+            residences={RESIDENCES_36}
+            filteredUnits={filteredUnits}
+            selectedUnit={selectedUnit}
+            filters={filters}
+            onChangeFilters={setFilters}
+            reservedUnitIds={reservedUnitIds}
+            compareIds={comparisonUnitIds}
             shortlistIds={shortlistIds}
+            onSelectUnit={handleSelectUnit}
+            onToggleCompare={handleToggleCompare}
             onToggleShortlist={handleToggleShortlist}
-            onBookViewing={handleBookViewing}
-            onOpenDeposit={(unit) => handleOpenDeposit(unit)}
-            onSimulateResidence={handleSimulateResidence}
-            onPrintDossier={handlePrintDossier}
+            onOpenFloorplan={(uid) => {
+              handleSelectUnit(uid);
+              jumpToSection('floorplan-studio');
+            }}
+            onOpenCutaway={(u) => {
+              handleSelectUnit(u.id);
+              handleLaunch3DCutaway(u.floor);
+            }}
+            onOpenEscrow={(uid) => setEscrowModalUnitId(uid)}
             currency={currency}
             lang={lang}
-            copy={copy.explorer}
           />
         </Suspense>
 
-        <Suspense fallback={<SectionSkeleton />}>
-          <SolarDaylightLab
-            selectedResidence={selectedResidence}
+        {/* STUDIO 2: Interactive 2D/3D CAD Floorplan, 2-Point Ruler, 4 Staging BOM & Sun Shadows */}
+        <Suspense fallback={<StudioBandFallback />}>
+          <FloorplanStudio
+            unit={selectedUnit}
+            activeStagingStyle={activeStagingStyle}
+            activeFloorplanRoomId={activeFloorplanRoomId}
+            measurementPins={measurementPins}
+            timeOfDayHours={timeOfDayHours}
+            season={season}
+            currency={currency}
             lang={lang}
-            copy={copy.solar}
+            onChangeStagingStyle={setActiveStagingStyle}
+            onFocusRoom={setActiveFloorplanRoomId}
+            onAddMeasurementPin={handleAddMeasurementPin}
+            onClearMeasurements={handleClearMeasurements}
+            onChangeTime={setTimeOfDayHours}
+            onChangeSeason={setSeason}
+            onLaunch3DCutaway={handleLaunch3DCutaway}
           />
         </Suspense>
 
-        <Suspense fallback={<SectionSkeleton />}>
+        {/* STUDIO 3: Balcony POV, Ray-vs-AABB Sightline Probes & Elevation Microclimate Simulator */}
+        <Suspense fallback={<StudioBandFallback />}>
+          <BalconySightlineLab
+            unit={selectedUnit}
+            residences={RESIDENCES_36}
+            activeLandmarkId={activeSightlineLandmarkId}
+            showSightlineLasers={showSightlineLasers}
+            timeOfDayHours={timeOfDayHours}
+            season={season}
+            lang={lang}
+            onAimLandmarkPov={handleAimLandmarkPov}
+            onToggleLasers={setShowSightlineLasers}
+            onSelectUnit={handleSelectUnit}
+          />
+        </Suspense>
+
+        {/* STUDIO 4: Vietnam 5-Bank Two-Phase Finance, Statutory Closing Costs & Newton-Raphson IRR */}
+        <Suspense fallback={<StudioBandFallback />}>
+          <MortgageSimulator
+            unit={selectedUnit}
+            stagingStyle={activeStagingStyle}
+            fitOutBomVnd={stagingBom.totalFitOutDeltaVnd}
+            controls={financeControls}
+            onChangeControls={setFinanceControls}
+            financeResult={financeResult}
+            onPrintDossier={() => window.print()}
+            currency={currency}
+            lang={lang}
+          />
+        </Suspense>
+
+        {/* STUDIO 5: Thu Thiem Commute Isochrone Explorer (14 POIs) & 5-Project Luxury Comp Matrix */}
+        <Suspense fallback={<StudioBandFallback />}>
           <SaigonYieldMapLab
             currency={currency}
             lang={lang}
-            simulatorDownPaymentVnd={analysis.downPaymentVnd}
-            simulatorInterestRatePct={simInputs.annualInterestRatePct}
-            simulatorLoanTermYears={simInputs.loanTermYears}
+            simulatorDownPaymentVnd={financeResult.downPaymentVnd}
+            simulatorInterestRatePct={financeResult.floatingRatePct}
+            simulatorLoanTermYears={financeControls.loanTermYears}
           />
         </Suspense>
 
-        <Suspense fallback={<SectionSkeleton />}>
-          <MortgageSimulator
-            selectedResidence={selectedResidence}
-            inputs={simInputs}
-            onChangeInputs={setSimInputs}
-            analysis={analysis}
-            stressSummary={stressSummary}
-            rateShockPct={rateShockPct}
-            onChangeRateShock={setRateShockPct}
-            monthlyIncomeVnd={monthlyIncomeVnd}
-            onChangeMonthlyIncome={setMonthlyIncomeVnd}
-            isCustomMode={isCustomSimMode}
-            onToggleMode={handleToggleSimMode}
-            onPrintDossier={handlePrintDossier}
-            currency={currency}
-            lang={lang}
-            copy={copy.simulator}
-          />
-        </Suspense>
-
-        {/* Formal Printable A4 Investment Dossier (@media print) */}
+        {/* Branded A4 Print/PDF Investment Memorandum (@media print) */}
         <Suspense fallback={null}>
           <PrintableDossier
-            residence={isCustomSimMode ? null : selectedResidence}
-            inputs={simInputs}
-            analysis={analysis}
-            stressSummary={stressSummary}
+            unit={selectedUnit}
+            stagingStyle={activeStagingStyle}
+            finance={financeResult}
             currency={currency}
             lang={lang}
-            copy={copy.print}
-            simCopy={copy.simulator}
-            explorerCopy={copy.explorer}
           />
         </Suspense>
       </main>
 
-      <Footer copy={copy.footer} />
+      <Footer lang={lang} />
 
-      <StudioShortcutLegend
-        lang={lang}
-        open={shortcutHelpOpen}
-        onToggle={() => setShortcutHelpOpen((prev) => !prev)}
-        onClose={() => setShortcutHelpOpen(false)}
-        items={KINETIX_SHORTCUT_ITEMS}
-      />
-
-      {(compareResidences.length > 0 || isCompareOpen) && (
+      {/* STUDIO 6: 3-Unit 3D Comparator Slide-Over Drawer */}
+      {isCompareOpen && (
         <Suspense fallback={null}>
           <ComparisonDrawer
-            residences={compareResidences}
+            units={comparisonUnits}
             isOpen={isCompareOpen}
-            onOpen={() => setIsCompareOpen(true)}
-            onClose={() => setIsCompareOpen(false)}
-            onRemove={(id) => setCompareIds((prev) => prev.filter((item) => item !== id))}
-            onClearAll={() => setCompareIds([])}
-            onInspect={(unit) => {
-              setSelectedResidence(unit);
-              document.getElementById('tower-explorer')?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onBook={handleBookViewing}
-            mortgageAssumptions={{
-              downPaymentPct: simInputs.downPaymentPct,
-              loanTermYears: simInputs.loanTermYears,
-              annualInterestRatePct: simInputs.annualInterestRatePct,
+            highlightCompareIn3D={highlightCompareIn3D}
+            reservedUnitIds={reservedUnitIds}
+            assumptions={{
+              downPaymentPct: financeControls.downPaymentPct,
+              loanTermYears: financeControls.loanTermYears,
+              annualInterestRatePct: financeResult.floatingRatePct,
             }}
             currency={currency}
             lang={lang}
-            copy={copy.compare}
-            explorerCopy={copy.explorer}
+            onClose={() => setIsCompareOpen(false)}
+            onToggleHighlightCompareIn3D={() => setHighlightCompareIn3D((p) => !p)}
+            onRemove={(id) => setComparisonUnitIds((prev) => prev.filter((x) => x !== id))}
+            onClearAll={() => setComparisonUnitIds([])}
+            onInspect={(uid) => {
+              handleSelectUnit(uid);
+              setIsCompareOpen(false);
+              jumpToSection('top');
+            }}
+            onOpenEscrow={(uid) => {
+              setIsCompareOpen(false);
+              setEscrowModalUnitId(uid);
+            }}
           />
         </Suspense>
       )}
 
-      {isSchedulerOpen && (
-        <Suspense fallback={null}>
-          <ViewingSchedulerModal
-            isOpen={isSchedulerOpen}
-            onClose={() => setIsSchedulerOpen(false)}
-            residences={RESIDENCES}
-            initialResidence={schedulerUnit}
-            onPassIssued={handlePassIssued}
-            onOpenVault={() => handleOpenVault('passes')}
-            onOpenDeposit={(unit, passCode) => handleOpenDeposit(unit, passCode)}
-            lang={lang}
-            copy={copy.scheduler}
-          />
-        </Suspense>
-      )}
-
+      {/* Persistent Private Client Vault Drawer */}
       {isVaultOpen && (
         <Suspense fallback={null}>
           <VipVaultDrawer
             isOpen={isVaultOpen}
-            initialTab={vaultTab}
             onClose={() => setIsVaultOpen(false)}
-            residences={RESIDENCES}
+            residences={RESIDENCES_36}
             shortlistIds={shortlistIds}
+            reservedUnitIds={reservedUnitIds}
             vipPasses={vipPasses}
-            depositHolds={depositHolds}
-            onRemoveShortlist={(id) => setShortlistIds((prev) => prev.filter((item) => item !== id))}
-            onRemovePass={(code) => setVipPasses((prev) => prev.filter((p) => p.passCode !== code))}
-            onInspectUnit={(unit) => {
-              setSelectedResidence(unit);
-              document.getElementById('tower-explorer')?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onSimulateUnit={handleSimulateResidence}
-            onBookUnit={handleBookViewing}
-            onOpenDeposit={(unit, passCode) => handleOpenDeposit(unit, passCode)}
             currency={currency}
             lang={lang}
-            copy={copy.vault}
-            schedulerCopy={copy.scheduler}
+            onRemoveShortlist={handleToggleShortlist}
+            onReleaseEscrowHold={handleReleaseEscrowHold}
+            onInspectUnit={(uid) => {
+              handleSelectUnit(uid);
+              setIsVaultOpen(false);
+              jumpToSection('top');
+            }}
+            onOpenEscrow={(uid) => {
+              setIsVaultOpen(false);
+              setEscrowModalUnitId(uid);
+            }}
           />
         </Suspense>
       )}
 
-      {isDepositOpen && (
+      {/* Live 72:00:00 Escrow Lock Modal (HTTP 201 / 200 / 409 Conflict) */}
+      {escrowModalUnitId && (
         <Suspense fallback={null}>
           <ReservationDepositModal
-            isOpen={isDepositOpen}
-            onClose={() => setIsDepositOpen(false)}
-            residence={depositUnit}
-            linkedPassCode={depositLinkedPassCode}
+            isOpen={Boolean(escrowModalUnitId)}
+            unit={escrowModalUnit}
+            activeHold={reservedUnitIds[escrowModalUnit.id]}
+            apiMode={apiMode}
             currency={currency}
             lang={lang}
-            copy={copy.deposit}
-            onSaveHoldRecord={handleSaveHoldRecord}
+            onClose={() => setEscrowModalUnitId(null)}
+            onSubmitEscrowLock={handleSubmitEscrowLock}
           />
         </Suspense>
       )}

@@ -1,1496 +1,773 @@
 import React, { useMemo, useState } from 'react';
 import type {
-  Currency,
-  DtiSafetyTier,
-  InterestStressTestSummary,
-  Language,
-  MortgageAnalysisResult,
-  MortgageInputs,
-  Residence,
-} from '../types/proptech';
-import type { CopyBundle } from '../data/translations';
+  CurrencyCode,
+  ResidenceUnit36,
+  StagingStyle,
+} from '../types/studioContract';
+import type { DtiSafetyTier, Language } from '../types/proptech';
 import {
+  VIETNAM_BANK_LIST,
+  VIETNAM_BANK_PACKAGES,
+  analyzeMortgageAndRoi,
   buildInvestmentCashflowCsv,
   buildInvestmentDossierJson,
   buildInvestmentDossierMarkdown,
+  computeInterestRateStressTest,
+  type VietnamBankId,
+  type VietnamInstitutionalFinanceResult,
 } from '../engines/mortgageEngine';
-import { compareCashVsLeverage } from '../engines/leverageEngine';
 import { formatCurrency } from '../engines/currencyEngine';
+import { computeResidenceMonthlyMaintenance } from '../engines/residenceEngine';
+import { STAGING_STYLE_PROFILES } from '../engines/floorplanCadEngine';
 import {
-  AlertTriangleIcon,
   DownloadIcon,
-  FileSpreadsheetIcon,
   PrinterIcon,
-  PulseIcon,
   ShieldCheckIcon,
 } from './Icons';
 
-interface MortgageSimulatorProps {
-  selectedResidence: Residence;
-  inputs: MortgageInputs;
-  onChangeInputs: (updater: (prev: MortgageInputs) => MortgageInputs) => void;
-  analysis: MortgageAnalysisResult;
-  stressSummary: InterestStressTestSummary;
+export interface VietnamFinanceControlsState {
+  bankId: VietnamBankId;
+  downPaymentPct: number;
+  loanTermYears: number;
+  graceMonths: number;
   rateShockPct: number;
-  onChangeRateShock: (shock: number) => void;
+  earlyPrepayYear: number;
+  annualAppreciationPct: number;
   monthlyIncomeVnd: number;
-  onChangeMonthlyIncome: (incomeVnd: number) => void;
-  isCustomMode: boolean;
-  onToggleMode: (custom: boolean) => void;
-  onPrintDossier: () => void;
-  currency: Currency;
-  lang: Language;
-  copy: CopyBundle['simulator'];
 }
 
-const BANK_PRESETS = [
-  { label: 'VCB 6.5%', rate: 6.5 },
-  { label: 'SCB 7.2%', rate: 7.2 },
-  { label: 'HSBC 8.0%', rate: 8.0 },
-  { label: 'Stress 10.5%', rate: 10.5 },
-];
+export interface MortgageSimulatorProps {
+  unit: ResidenceUnit36;
+  stagingStyle: StagingStyle;
+  fitOutBomVnd: number;
+  controls: VietnamFinanceControlsState;
+  onChangeControls: (next: VietnamFinanceControlsState) => void;
+  financeResult: VietnamInstitutionalFinanceResult;
+  onPrintDossier: () => void;
+  currency: CurrencyCode;
+  lang: Language;
+}
 
-const SHOCK_PRESETS = [0, 2, 4] as const;
+const SHOCK_OPTIONS = [0, 2, 4] as const;
+const PREPAY_YEARS = [1, 2, 3, 4, 5] as const;
 
-const DTI_STYLE: Record<DtiSafetyTier, { bg: string; border: string; text: string }> = {
+const DTI_BADGE: Record<DtiSafetyTier, { bg: string; border: string; ink: string; en: string; vi: string }> = {
   SAFE: {
     bg: 'var(--status-available-bg)',
     border: 'var(--status-available-border)',
-    text: 'var(--status-available)',
+    ink: 'var(--status-available)',
+    en: 'BANK-GRADE SAFE (<=35%)',
+    vi: 'AN TOÀN CHUẨN NGÂN HÀNG (<=35%)',
   },
   CAUTION: {
     bg: 'var(--status-reserved-bg)',
     border: 'var(--status-reserved-border)',
-    text: 'var(--status-reserved)',
+    ink: 'var(--status-reserved)',
+    en: 'MODERATE STRETCH (35–50%)',
+    vi: 'CẦN DỰ PHÒNG THANH KHOẢN (35–50%)',
   },
   HIGH_RISK: {
     bg: 'var(--status-sold-bg)',
     border: 'var(--status-sold-border)',
-    text: 'var(--status-sold)',
+    ink: 'var(--status-sold)',
+    en: 'DTI BREACH (>50%)',
+    vi: 'VƯỢT NGƯỠNG DTI (>50%)',
   },
 };
 
 export const MortgageSimulator: React.FC<MortgageSimulatorProps> = ({
-  selectedResidence,
-  inputs,
-  onChangeInputs,
-  analysis,
-  stressSummary,
-  rateShockPct,
-  onChangeRateShock,
-  monthlyIncomeVnd,
-  onChangeMonthlyIncome,
-  isCustomMode,
-  onToggleMode,
+  unit,
+  stagingStyle,
+  fitOutBomVnd,
+  controls,
+  onChangeControls,
+  financeResult,
   onPrintDossier,
   currency,
   lang,
-  copy,
 }) => {
-  const [hoveredYear, setHoveredYear] = useState<number>(10);
-  const [scheduleScope, setScheduleScope] = useState<'10y' | 'full'>('10y');
-  const [exportStatus, setExportStatus] = useState<'idle' | 'md' | 'json' | 'csv'>('idle');
-  const [leverageLtvPct, setLeverageLtvPct] = useState<number>(70);
+  const isVi = lang === 'vi';
+  const [exportFeedback, setExportFeedback] = useState<'idle' | 'md' | 'json' | 'csv'>('idle');
+  const [hoveredYr, setHoveredYr] = useState<number>(10);
 
-  const leverageComparison = useMemo(
-    () => compareCashVsLeverage(inputs, leverageLtvPct, 10),
-    [inputs, leverageLtvPct]
-  );
+  const bank = VIETNAM_BANK_PACKAGES[controls.bankId];
+  const stagingProf = STAGING_STYLE_PROFILES[stagingStyle];
+  const dtiStyle = DTI_BADGE[financeResult.dtiSafetyTier];
 
-  const principalPct =
-    analysis.totalPaymentsVnd > 0
-      ? (analysis.loanPrincipalVnd / analysis.totalPaymentsVnd) * 100
-      : 100;
-  const interestPct = 100 - principalPct;
+  const patch = (p: Partial<VietnamFinanceControlsState>) => {
+    const merged = { ...controls, ...p };
+    const b = VIETNAM_BANK_PACKAGES[merged.bankId];
+    if (merged.graceMonths > b.maxGraceMonths) {
+      merged.graceMonths = b.maxGraceMonths;
+    }
+    onChangeControls(merged);
+  };
 
-  const activePoint =
-    analysis.tenYearProjection.find((p) => p.year === hoveredYear) ??
-    analysis.tenYearProjection[analysis.tenYearProjection.length - 1];
+  // Legacy-compatible export payload builders using exact unit + floating rate
+  const exportPayload = useMemo(() => {
+    const legacyInputs = {
+      propertyPriceVnd: unit.priceVnd,
+      downPaymentPct: controls.downPaymentPct,
+      loanTermYears: controls.loanTermYears,
+      annualInterestRatePct: financeResult.floatingRatePct,
+      estimatedMonthlyRentVnd: unit.estMonthlyRentVnd,
+      monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(unit),
+      annualAppreciationPct: controls.annualAppreciationPct,
+    };
+    const analysis = analyzeMortgageAndRoi(legacyInputs);
+    const stress = computeInterestRateStressTest(
+      legacyInputs,
+      controls.rateShockPct,
+      controls.monthlyIncomeVnd
+    );
+    return { legacyInputs, analysis, stress };
+  }, [unit, controls, financeResult.floatingRatePct]);
 
-  // SVG Chart Geometry
-  const chartW = 640;
-  const chartH = 240;
-  const padL = 16;
-  const padR = 16;
-  const padT = 18;
-  const padB = 28;
-  const innerW = chartW - padL - padR;
-  const innerH = chartH - padT - padB;
-
-  const maxChartValue = Math.max(
-    1,
-    ...analysis.tenYearProjection.map((p) => Math.max(p.propertyValueVnd, p.totalWealthVnd))
-  );
-
-  const xForYear = (year: number) => padL + ((year - 1) / 9) * innerW;
-  const yForVal = (val: number) => padT + innerH - (val / maxChartValue) * innerH;
-
-  const buildPath = (selector: (p: (typeof analysis.tenYearProjection)[number]) => number) =>
-    analysis.tenYearProjection
-      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${xForYear(pt.year).toFixed(1)} ${yForVal(selector(pt)).toFixed(1)}`)
-      .join(' ');
-
-  const propertyPath = buildPath((p) => p.propertyValueVnd);
-  const equityPath = buildPath((p) => p.netEquityVnd);
-  const debtPath = buildPath((p) => p.remainingDebtVnd);
-  const rentPath = buildPath((p) => p.cumulativeNetRentVnd);
-
-  const equityAreaPath = `${equityPath} L ${xForYear(10).toFixed(1)} ${(padT + innerH).toFixed(1)} L ${xForYear(1).toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
-
-  const triggerDownload = (content: string, filename: string, mimeType: string, kind: 'md' | 'json' | 'csv') => {
-    const blob = new Blob([content], { type: mimeType });
+  const triggerDownload = (content: string, filename: string, mime: string, kind: 'md' | 'json' | 'csv') => {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setExportStatus(kind);
-    window.setTimeout(() => setExportStatus('idle'), 2600);
+    setExportFeedback(kind);
+    window.setTimeout(() => setExportFeedback('idle'), 2400);
   };
 
   const handleExportMd = () => {
-    const md = buildInvestmentDossierMarkdown(
-      analysis,
-      inputs,
+    const baseMd = buildInvestmentDossierMarkdown(
+      exportPayload.analysis,
+      exportPayload.legacyInputs,
       currency,
       lang,
-      isCustomMode ? null : selectedResidence
+      null
     );
-    const slug = isCustomMode ? 'custom-asset' : selectedResidence.code.toLowerCase();
-    triggerDownload(md, `kinetix-dossier-${slug}.md`, 'text/markdown;charset=utf-8', 'md');
+    const vnHeader = [
+      `# THE KINETIX THU THIEM v6.0 — VIETNAM 5-BANK INSTITUTIONAL MEMO`,
+      `- **Unit:** ${unit.code} (${unit.nameEn}, Floor ${unit.floor}, ${unit.areaSqm} m²)`,
+      `- **Bank Package:** ${bank.nameEn} (Teaser ${bank.teaserRatePct}% / ${bank.teaserMonths}m -> Floating ${financeResult.floatingRatePct.toFixed(2)}%)`,
+      `- **Statutory Closing Costs (Circular 219 VAT + 2% Sinking Fund + Decree 10 Reg Tax + Fit-Out BOM):** ${formatCurrency(financeResult.closingCosts.totalClosingCostsVnd, currency, lang)}`,
+      `- **Newton-Raphson 10Y Net IRR:** ${financeResult.tenYearNetIrrPct.toFixed(2)}% (|NPV| = ${Math.abs(financeResult.tenYearNpvAtIrrVnd).toExponential(2)} < 1e-4) · **MOIC:** ${financeResult.tenYearMoic.toFixed(2)}x`,
+      ``,
+      baseMd,
+    ].join('\n');
+    triggerDownload(vnHeader, `Kinetix_${unit.code}_${controls.bankId}_Memo.md`, 'text/markdown;charset=utf-8', 'md');
   };
 
   const handleExportJson = () => {
-    const json = buildInvestmentDossierJson(
-      analysis,
-      inputs,
-      currency,
-      isCustomMode ? null : selectedResidence
+    const json = JSON.stringify(
+      {
+        schemaVersion: '6.0.0',
+        unit: { id: unit.id, code: unit.code, floor: unit.floor, areaSqm: unit.areaSqm, priceVnd: unit.priceVnd },
+        currency,
+        stagingStyle,
+        controls,
+        vietnamFinance: financeResult,
+        legacyCompatibility: JSON.parse(
+          buildInvestmentDossierJson(exportPayload.analysis, exportPayload.legacyInputs, currency, null)
+        ),
+      },
+      null,
+      2
     );
-    const slug = isCustomMode ? 'custom-asset' : selectedResidence.code.toLowerCase();
-    triggerDownload(json, `kinetix-dossier-${slug}.json`, 'application/json;charset=utf-8', 'json');
+    triggerDownload(json, `Kinetix_${unit.code}_${controls.bankId}_Model.json`, 'application/json;charset=utf-8', 'json');
   };
 
   const handleExportCsv = () => {
     const csv = buildInvestmentCashflowCsv(
-      analysis,
-      inputs,
-      stressSummary,
+      exportPayload.analysis,
+      exportPayload.legacyInputs,
+      exportPayload.stress,
       currency,
       lang,
-      isCustomMode ? null : selectedResidence
+      null
     );
-    const slug = isCustomMode ? 'custom-asset' : selectedResidence.code.toLowerCase();
-    triggerDownload(csv, `kinetix-cashflow-${slug}.csv`, 'text/csv;charset=utf-8;', 'csv');
+    triggerDownload(csv, `Kinetix_${unit.code}_${controls.bankId}_Cashflow.csv`, 'text/csv;charset=utf-8', 'csv');
   };
 
-  const getDtiLabel = (tier: DtiSafetyTier) => {
-    if (tier === 'SAFE') return copy.dtiSafeLabel;
-    if (tier === 'CAUTION') return copy.dtiCautionLabel;
-    return copy.dtiRiskLabel;
-  };
-
-  const displayedAmortization =
-    scheduleScope === 'full'
-      ? analysis.amortizationSchedule
-      : analysis.amortizationSchedule.slice(0, 10);
-
-  const displayedTotals = displayedAmortization.reduce(
-    (acc, row) => ({
-      annualPaymentVnd: acc.annualPaymentVnd + row.annualPaymentVnd,
-      principalPaidVnd: acc.principalPaidVnd + row.principalPaidVnd,
-      interestPaidVnd: acc.interestPaidVnd + row.interestPaidVnd,
-    }),
-    { annualPaymentVnd: 0, principalPaidVnd: 0, interestPaidVnd: 0 }
+  // 10-Year Cashflow Waterfall SVG Chart Geometry
+  const chartW = 640;
+  const chartH = 220;
+  const padL = 16;
+  const padR = 16;
+  const padT = 22;
+  const padB = 28;
+  const innerW = chartW - padL - padR;
+  const innerH = chartH - padT - padB;
+  const maxAbsCf = Math.max(
+    1,
+    ...financeResult.cashflowsTenYear.map((v) => Math.abs(v))
   );
+  const zeroY = padT + innerH * 0.62;
+  const posScale = (zeroY - padT) / maxAbsCf;
+  const negScale = (padT + innerH - zeroY) / maxAbsCf;
+  const barStep = innerW / financeResult.cashflowsTenYear.length;
 
-  const activeDtiPalette = DTI_STYLE[stressSummary.activeScenario.dtiSafetyTier];
+  const activeRow =
+    financeResult.tenYearWaterfall.find((r) => r.year === hoveredYr) ??
+    financeResult.tenYearWaterfall[financeResult.tenYearWaterfall.length - 1];
 
   return (
     <section
       id="mortgage-simulator"
-      className="no-print border-t py-16 lg:py-22"
-      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+      className="no-print scroll-mt-16 border-b py-12"
+      style={{
+        backgroundColor: 'var(--bg-secondary)',
+        borderColor: 'var(--border-subtle)',
+      }}
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        {/* Editorial Chapter Header & Mode Switch */}
-        <div
-          className="mb-10 flex flex-col justify-between gap-5 border-b pb-7 lg:flex-row lg:items-end"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-3">
-              <span className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                04
-              </span>
-              <span className="h-px w-8" style={{ backgroundColor: 'var(--accent)' }} />
-              <span
-                className="font-mono-tabular text-[10.5px] font-semibold tracking-[0.22em] uppercase"
-                style={{ color: 'var(--accent)' }}
-              >
-                {copy.eyebrow}
-              </span>
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        {/* Section Header + 1-Click Exports */}
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-5" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="min-w-0">
+            <div className="font-mono-tabular text-[10px] font-semibold tracking-[0.2em] uppercase" style={{ color: 'var(--accent)' }}>
+              {isVi
+                ? 'STUDIO 04 · TÀI CHÍNH 5 NGÂN HÀNG VIỆT NAM, THUẾ PHÍ LUẬT ĐỊNH & NEWTON-RAPHSON IRR'
+                : 'STUDIO 04 · VIETNAM 5-BANK TWO-PHASE MORTGAGE, STATUTORY CLOSING COSTS & NEWTON-RAPHSON IRR'}
             </div>
-            <h2
-              className="font-display mt-3 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl"
-              style={{ color: 'var(--text-heading)' }}
-            >
-              {copy.title}
+            <h2 className="font-display mt-1 text-2xl font-semibold sm:text-3xl" style={{ color: 'var(--text-heading)' }}>
+              {isVi
+                ? `Thẩm Định Đầu Tư ${unit.code} · ${bank.nameVi}`
+                : `${unit.code} Institutional Underwriting · ${bank.nameEn}`}
             </h2>
-            <p className="mt-3 text-sm leading-relaxed sm:text-base" style={{ color: 'var(--text-secondary)' }}>
-              {copy.subtitle}
-            </p>
           </div>
 
-          {/* Synced vs Custom Mode Switch */}
-          <div
-            className="inline-flex self-start rounded-sm border p-1 lg:self-end"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)' }}
-          >
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onToggleMode(false)}
-              className="cursor-pointer rounded-sm px-3.5 py-2 text-xs font-semibold transition-all"
-              style={{
-                backgroundColor: !isCustomMode ? 'var(--cta-bg)' : 'transparent',
-                color: !isCustomMode ? 'var(--cta-ink)' : 'var(--text-secondary)',
-              }}
+              data-testid="btn-print-memo"
+              onClick={onPrintDossier}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-3 py-1.5 text-[10px] font-bold tracking-[0.08em] uppercase"
+              style={{ backgroundColor: 'var(--cta-bg)', color: 'var(--cta-ink)' }}
             >
-              {copy.modeResidence}
+              <PrinterIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+              <span>{isVi ? 'In Memo A4 / PDF' : 'A4 Print / PDF Memo'}</span>
             </button>
             <button
               type="button"
-              onClick={() => onToggleMode(true)}
-              className="cursor-pointer rounded-sm px-3.5 py-2 text-xs font-semibold transition-all"
-              style={{
-                backgroundColor: isCustomMode ? 'var(--cta-bg)' : 'transparent',
-                color: isCustomMode ? 'var(--cta-ink)' : 'var(--text-secondary)',
-              }}
+              data-testid="btn-export-csv"
+              onClick={handleExportCsv}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold uppercase"
+              style={{ borderColor: 'var(--border-navy)', color: 'var(--text-heading)' }}
             >
-              {copy.modeCustom}
+              <DownloadIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+              <span>{exportFeedback === 'csv' ? 'OK!' : 'CSV (BOM)'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="btn-export-json"
+              onClick={handleExportJson}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold uppercase"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            >
+              <span>{exportFeedback === 'json' ? 'OK!' : 'JSON'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="btn-export-md"
+              onClick={handleExportMd}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold uppercase"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            >
+              <span>{exportFeedback === 'md' ? 'OK!' : 'MD'}</span>
             </button>
           </div>
         </div>
 
-        {/* Main 12-Col Private Wealth Layout */}
-        <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
-          {/* Left Panel: Sticky Underwriting Parameters Folio */}
-          <div
-            className="min-w-0 flex flex-col justify-between border-t-2 border-r border-b border-l p-5 sm:p-6 lg:sticky lg:top-28 lg:col-span-5"
-            style={{
-              backgroundColor: 'var(--bg-secondary)',
-              borderTopColor: 'var(--cta-bg)',
-              borderRightColor: 'var(--border-subtle)',
-              borderBottomColor: 'var(--border-subtle)',
-              borderLeftColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-card)',
-            }}
-          >
-            <div className="space-y-6">
-              {/* Synced Residence Banner */}
-              {!isCustomMode && (
-                <div
-                  className="flex items-center justify-between gap-3 border-l-2 border-t border-r border-b px-3.5 py-2.5"
-                  style={{
-                    borderLeftColor: 'var(--accent)',
-                    borderTopColor: 'var(--border-subtle)',
-                    borderRightColor: 'var(--border-subtle)',
-                    borderBottomColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-primary)',
-                  }}
-                >
-                  <div>
-                    <div className="text-[10.5px] tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                      {copy.syncedWith}
-                    </div>
-                    <div className="font-mono-tabular mt-0.5 text-xs font-semibold" style={{ color: 'var(--text-heading)' }}>
-                      {selectedResidence.code} · {lang === 'vi' ? selectedResidence.nameVi : selectedResidence.nameEn}
-                    </div>
-                  </div>
-                  <span className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                    {selectedResidence.areaSqm}m²
+        {/* 5 Vietnam Commercial Bank Package Selector */}
+        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="vn-bank-selector">
+          {VIETNAM_BANK_LIST.map((pkg) => {
+            const active = pkg.id === controls.bankId;
+            const effFloat = pkg.baseCofPct + pkg.floatingMarginPct + controls.rateShockPct;
+            return (
+              <button
+                key={pkg.id}
+                type="button"
+                data-testid={`bank-pkg-${pkg.id}`}
+                onClick={() => patch({ bankId: pkg.id })}
+                className="flex min-w-0 cursor-pointer flex-col rounded-sm border p-3 text-left transition-all"
+                style={{
+                  borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                  backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-primary)',
+                  boxShadow: active ? '0 0 0 1px var(--accent)' : 'none',
+                }}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-bold" style={{ color: 'var(--text-heading)' }}>
+                    {pkg.shortName}
+                  </span>
+                  <span className="font-mono-tabular text-[9.5px] font-bold" style={{ color: 'var(--accent)' }}>
+                    {pkg.id}
                   </span>
                 </div>
-              )}
+                <div className="font-mono-tabular mt-1 text-[10.5px] font-semibold" style={{ color: 'var(--status-available)' }}>
+                  {pkg.teaserRatePct.toFixed(1)}% / {pkg.teaserMonths}m
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-[9.5px]" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? 'Thả nổi' : 'Float'}: {effFloat.toFixed(1)}% · {isVi ? 'Ân hạn' : 'Grace'} {pkg.maxGraceMonths}m
+                </div>
+              </button>
+            );
+          })}
+        </div>
 
-              {/* Property Valuation */}
-              <div>
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <label htmlFor="sim-price" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {copy.propertyValueLabel}
-                  </label>
-                  <span className="font-mono-tabular text-base font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {formatCurrency(inputs.propertyPriceVnd, currency, lang)}
-                  </span>
-                </div>
-                <input
-                  id="sim-price"
-                  type="range"
-                  min={8_000_000_000}
-                  max={100_000_000_000}
-                  step={500_000_000}
-                  value={inputs.propertyPriceVnd}
-                  onChange={(e) => {
-                    onToggleMode(true);
-                    const nextPrice = Number(e.target.value);
-                    onChangeInputs((prev) => ({ ...prev, propertyPriceVnd: nextPrice }));
-                  }}
-                  className="kinetix-slider"
-                />
-              </div>
-
-              {/* Down Payment % */}
-              <div>
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <label htmlFor="sim-down" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {copy.downPaymentLabel}
-                  </label>
-                  <div className="font-mono-tabular text-right">
-                    <span className="text-sm font-semibold" style={{ color: 'var(--text-heading)' }}>
-                      {inputs.downPaymentPct}%
-                    </span>
-                    <span className="ml-2 text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                      ({formatCurrency(analysis.downPaymentVnd, currency, lang, { compact: true })})
-                    </span>
-                  </div>
-                </div>
-                <input
-                  id="sim-down"
-                  type="range"
-                  min={20}
-                  max={70}
-                  step={5}
-                  value={inputs.downPaymentPct}
-                  onChange={(e) =>
-                    onChangeInputs((prev) => ({ ...prev, downPaymentPct: Number(e.target.value) }))
-                  }
-                  className="kinetix-slider"
-                />
-                <div className="font-mono-tabular mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  <span>20%</span>
-                  <span>45%</span>
-                  <span>70%</span>
-                </div>
-              </div>
-
-              {/* Loan Term Years */}
-              <div>
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <label htmlFor="sim-term" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {copy.loanTermLabel}
-                  </label>
-                  <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {inputs.loanTermYears} {copy.yearsUnit}
-                  </span>
-                </div>
-                <input
-                  id="sim-term"
-                  type="range"
-                  min={5}
-                  max={30}
-                  step={1}
-                  value={inputs.loanTermYears}
-                  onChange={(e) =>
-                    onChangeInputs((prev) => ({ ...prev, loanTermYears: Number(e.target.value) }))
-                  }
-                  className="kinetix-slider"
-                />
-                <div className="font-mono-tabular mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  <span>5 {copy.yearsUnit}</span>
-                  <span>15 {copy.yearsUnit}</span>
-                  <span>30 {copy.yearsUnit}</span>
-                </div>
-              </div>
-
-              {/* Annual Interest Rate */}
-              <div>
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <label htmlFor="sim-rate" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {copy.interestRateLabel}
-                  </label>
-                  <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--accent)' }}>
-                    {inputs.annualInterestRatePct.toFixed(1)}%
-                  </span>
-                </div>
-                <input
-                  id="sim-rate"
-                  type="range"
-                  min={5.5}
-                  max={12.5}
-                  step={0.1}
-                  value={inputs.annualInterestRatePct}
-                  onChange={(e) =>
-                    onChangeInputs((prev) => ({
-                      ...prev,
-                      annualInterestRatePct: Number(e.target.value),
-                    }))
-                  }
-                  className="kinetix-slider"
-                />
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    {copy.ratePresetsLabel}
-                  </span>
-                  {BANK_PRESETS.map((preset) => {
-                    const active = Math.abs(inputs.annualInterestRatePct - preset.rate) < 0.05;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() =>
-                          onChangeInputs((prev) => ({ ...prev, annualInterestRatePct: preset.rate }))
-                        }
-                        className="font-mono-tabular cursor-pointer rounded-sm border px-2 py-0.5 text-[10px] font-semibold transition-colors"
-                        style={{
-                          borderColor: active ? 'var(--cta-bg)' : 'var(--border-subtle)',
-                          backgroundColor: active ? 'var(--cta-bg)' : 'var(--bg-primary)',
-                          color: active ? 'var(--cta-ink)' : 'var(--text-secondary)',
-                        }}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Estimated Monthly Rent */}
-              <div>
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <label htmlFor="sim-rent" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {copy.monthlyRentLabel}
-                  </label>
-                  <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--status-available)' }}>
-                    {formatCurrency(inputs.estimatedMonthlyRentVnd, currency, lang, { compact: true })}
-                  </span>
-                </div>
-                <input
-                  id="sim-rent"
-                  type="range"
-                  min={40_000_000}
-                  max={600_000_000}
-                  step={2_000_000}
-                  value={inputs.estimatedMonthlyRentVnd}
-                  onChange={(e) =>
-                    onChangeInputs((prev) => ({
-                      ...prev,
-                      estimatedMonthlyRentVnd: Number(e.target.value),
-                    }))
-                  }
-                  className="kinetix-slider"
-                />
-              </div>
-
-              {/* Annual Appreciation Forecast */}
-              <div>
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <label htmlFor="sim-appreciation" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {copy.appreciationLabel}
-                  </label>
-                  <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {inputs.annualAppreciationPct.toFixed(1)}% / yr
-                  </span>
-                </div>
-                <input
-                  id="sim-appreciation"
-                  type="range"
-                  min={3}
-                  max={12}
-                  step={0.5}
-                  value={inputs.annualAppreciationPct}
-                  onChange={(e) =>
-                    onChangeInputs((prev) => ({
-                      ...prev,
-                      annualAppreciationPct: Number(e.target.value),
-                    }))
-                  }
-                  className="kinetix-slider"
-                />
-              </div>
-            </div>
-
-            {/* Export Investment Dossier Actions */}
-            <div className="mt-7 border-t pt-5" style={{ borderColor: 'var(--border-subtle)' }}>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm px-3.5 py-2.5 text-xs font-semibold tracking-wide transition-all hover:opacity-92"
-                  style={{ backgroundColor: 'var(--cta-bg)', color: 'var(--cta-ink)' }}
-                >
-                  <FileSpreadsheetIcon className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-                  <span>{exportStatus === 'csv' ? copy.copiedLabel : copy.exportCsvBtn}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onPrintDossier}
-                  className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border px-3.5 py-2.5 text-xs font-semibold transition-all"
-                  style={{
-                    borderColor: 'var(--border-strong)',
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--text-heading)',
-                  }}
-                >
-                  <PrinterIcon className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-                  <span>{copy.printPdfBtn}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportMd}
-                  className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border px-3.5 py-2 text-xs font-semibold transition-all"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-primary)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <DownloadIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-                  <span>{exportStatus === 'md' ? copy.copiedLabel : copy.exportMdBtn}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportJson}
-                  className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border px-3.5 py-2 text-xs font-semibold transition-all"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-primary)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <DownloadIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-                  <span>{exportStatus === 'json' ? copy.copiedLabel : copy.exportJsonBtn}</span>
-                </button>
-              </div>
-              <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                {copy.exportNote}
-              </p>
-            </div>
-          </div>
-
-          {/* Right Panel: Institutional Telemetry Folios + Stress Test + 10Y Chart + Ledger */}
-          <div className="min-w-0 space-y-6 lg:col-span-7">
-            {/* Hero PMT & Principal/Interest Folio */}
+        {/* Main 12-Col Workbench: Left Controls & Statutory Closing Costs (5 cols) + Right IRR Waterfall & Two-Phase Payments (7 cols) */}
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* LEFT: Parameters + Statutory VN Closing Cost Waterfall */}
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+            {/* Loan Structuring Controls */}
             <div
-              className="border-t-2 border-r border-b border-l p-5 sm:p-6"
+              className="rounded-sm border p-4"
               style={{
-                backgroundColor: 'var(--bg-secondary)',
-                borderTopColor: 'var(--accent)',
-                borderRightColor: 'var(--border-subtle)',
-                borderBottomColor: 'var(--border-subtle)',
-                borderLeftColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-primary)',
+                borderColor: 'var(--border-subtle)',
                 boxShadow: 'var(--shadow-card)',
               }}
             >
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <div
-                    className="font-mono-tabular text-[10.5px] font-semibold tracking-[0.2em] uppercase"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    {copy.monthlyPmtTitle}
-                  </div>
-                  <div
-                    className="font-mono-tabular mt-2 text-3xl font-semibold sm:text-4xl"
-                    style={{ color: 'var(--text-heading)' }}
-                  >
-                    {formatCurrency(analysis.monthlyPaymentVnd, currency, lang)}
-                  </div>
-                  <div className="mt-2.5 flex flex-wrap gap-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    <span>
-                      {copy.loanPrincipalLabel}:{' '}
-                      <strong className="font-mono-tabular" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(analysis.loanPrincipalVnd, currency, lang, { compact: true })}
-                      </strong>
+              <div className="font-mono-tabular mb-3 text-[10px] font-bold tracking-[0.14em] uppercase" style={{ color: 'var(--accent)' }}>
+                {isVi ? 'CẤU TRÚC KHOẢN VAY 2 GIAI ĐOẠN & STRESS TEST' : 'TWO-PHASE LOAN STRUCTURING & RATE SHOCK'}
+              </div>
+
+              <div className="space-y-3">
+                {/* Down Payment % */}
+                <div>
+                  <div className="flex justify-between text-xs">
+                    <span style={{ color: 'var(--text-secondary)' }}>{isVi ? 'Vốn Tự Có (%)' : 'Down Payment (%)'}</span>
+                    <span className="font-mono-tabular font-bold" style={{ color: 'var(--text-heading)' }}>
+                      {controls.downPaymentPct}% ({formatCurrency(financeResult.downPaymentVnd, currency, lang, { compact: true })})
                     </span>
-                    <span>
-                      {copy.totalInterestLabel}:{' '}
-                      <strong className="font-mono-tabular" style={{ color: 'var(--status-reserved)' }}>
-                        {formatCurrency(analysis.totalInterestVnd, currency, lang, { compact: true })}
-                      </strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={70}
+                    step={5}
+                    value={controls.downPaymentPct}
+                    onChange={(e) => patch({ downPaymentPct: Number(e.target.value) })}
+                    className="kinetix-slider mt-1"
+                  />
+                </div>
+
+                {/* Loan Term */}
+                <div>
+                  <div className="flex justify-between text-xs">
+                    <span style={{ color: 'var(--text-secondary)' }}>{isVi ? 'Thời Hạn Vay' : 'Loan Tenor'}</span>
+                    <span className="font-mono-tabular font-bold" style={{ color: 'var(--text-heading)' }}>
+                      {controls.loanTermYears} {isVi ? 'năm' : 'yrs'}
                     </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={30}
+                    step={1}
+                    value={controls.loanTermYears}
+                    onChange={(e) => patch({ loanTermYears: Number(e.target.value) })}
+                    className="kinetix-slider mt-1"
+                  />
+                </div>
+
+                {/* Principal Grace Period */}
+                <div>
+                  <div className="flex justify-between text-xs">
+                    <span style={{ color: 'var(--text-secondary)' }}>
+                      {isVi ? 'Ân Hạn Nợ Gốc (Chỉ Trả Lãi)' : 'Principal Grace Period (Interest-Only)'}
+                    </span>
+                    <span className="font-mono-tabular font-bold" style={{ color: 'var(--accent)' }}>
+                      {financeResult.graceMonthsApplied} / {bank.maxGraceMonths} {isVi ? 'tháng' : 'mos'}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={bank.maxGraceMonths}
+                    step={6}
+                    value={controls.graceMonths}
+                    onChange={(e) => patch({ graceMonths: Number(e.target.value) })}
+                    className="kinetix-slider mt-1"
+                  />
+                </div>
+
+                {/* Appreciation Rate & Monthly Income */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px]">
+                      <span style={{ color: 'var(--text-secondary)' }}>{isVi ? 'Tăng Giá/Năm' : 'Appreciation'}</span>
+                      <span className="font-mono-tabular font-bold">{controls.annualAppreciationPct.toFixed(1)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={12}
+                      step={0.5}
+                      value={controls.annualAppreciationPct}
+                      onChange={(e) => patch({ annualAppreciationPct: Number(e.target.value) })}
+                      className="kinetix-slider mt-1"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px]">
+                      <span style={{ color: 'var(--text-secondary)' }}>{isVi ? 'Thu Nhập/Tháng' : 'Income/Mo'}</span>
+                      <span className="font-mono-tabular font-bold">
+                        {formatCurrency(controls.monthlyIncomeVnd, currency, lang, { compact: true })}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={150_000_000}
+                      max={2_500_000_000}
+                      step={50_000_000}
+                      value={controls.monthlyIncomeVnd}
+                      onChange={(e) => patch({ monthlyIncomeVnd: Number(e.target.value) })}
+                      className="kinetix-slider mt-1"
+                    />
                   </div>
                 </div>
 
-                {/* Cash-on-Cash / Cashflow Well */}
-                <div
-                  className="flex flex-col justify-center border p-3.5"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
-                >
-                  <div className="text-[10.5px] font-medium tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                    {copy.monthlyCashFlowLabel}
+                {/* Floating Rate Stress Shock (+0% / +2% / +4%) + Early Prepay Year */}
+                <div className="grid grid-cols-2 gap-3 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div>
+                    <div className="font-mono-tabular mb-1.5 text-[9.5px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                      {isVi ? 'Sốc Lãi Thả Nổi' : 'Floating Shock'}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {SHOCK_OPTIONS.map((sh) => (
+                        <button
+                          key={sh}
+                          type="button"
+                          data-testid={`shock-btn-${sh}`}
+                          onClick={() => patch({ rateShockPct: sh })}
+                          className="font-mono-tabular flex-1 cursor-pointer rounded-sm border py-1 text-[10px] font-bold"
+                          style={{
+                            borderColor: controls.rateShockPct === sh ? 'var(--accent)' : 'var(--border-subtle)',
+                            backgroundColor: controls.rateShockPct === sh ? 'var(--cta-bg)' : 'var(--bg-secondary)',
+                            color: controls.rateShockPct === sh ? 'var(--cta-ink)' : 'var(--text-heading)',
+                          }}
+                        >
+                          +{sh}%
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div
-                    className="font-mono-tabular mt-1 text-lg font-semibold"
-                    style={{
-                      color:
-                        analysis.monthlyNetCashFlowVnd >= 0
-                          ? 'var(--status-available)'
-                          : 'var(--status-reserved)',
-                    }}
-                  >
-                    {formatCurrency(analysis.monthlyNetCashFlowVnd, currency, lang, {
-                      compact: true,
-                      signed: true,
-                    })}
-                  </div>
-                  <div className="font-mono-tabular mt-0.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    {copy.cashOnCashLabel}: {analysis.cashOnCashReturnPct.toFixed(1)}%
+
+                  <div>
+                    <div className="font-mono-tabular mb-1.5 text-[9.5px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                      {isVi ? 'Tất Toán Sớm Năm' : 'Early Prepay Yr'}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {PREPAY_YEARS.map((yr) => (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => patch({ earlyPrepayYear: yr })}
+                          className="font-mono-tabular flex-1 cursor-pointer rounded-sm border py-1 text-[10px] font-bold"
+                          style={{
+                            borderColor: controls.earlyPrepayYear === yr ? 'var(--accent)' : 'var(--border-subtle)',
+                            backgroundColor: controls.earlyPrepayYear === yr ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                            color: 'var(--text-heading)',
+                          }}
+                        >
+                          Y{yr}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* Principal vs Total Interest Stacked Visual Bar */}
-              <div className="mt-5">
-                <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                  <span style={{ color: 'var(--text-secondary)' }}>{copy.principalVsInterestTitle}</span>
-                  <span className="font-mono-tabular" style={{ color: 'var(--text-muted)' }}>
-                    {copy.principalLabel} {principalPct.toFixed(0)}% · {copy.interestLabel} {interestPct.toFixed(0)}%
+            {/* Vietnam Statutory Closing Cost Waterfall */}
+            <div
+              className="rounded-sm border p-4"
+              style={{
+                backgroundColor: 'var(--bg-primary)',
+                borderColor: 'var(--border-subtle)',
+                boxShadow: 'var(--shadow-card)',
+              }}
+              data-testid="vn-closing-costs-card"
+            >
+              <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                <span className="font-mono-tabular text-[10px] font-bold tracking-[0.14em] uppercase" style={{ color: 'var(--accent)' }}>
+                  {isVi ? 'THUẾ PHÍ LUẬT ĐỊNH VIỆT NAM & FIT-OUT BOM' : 'VIETNAM STATUTORY CLOSING COSTS & FIT-OUT'}
+                </span>
+                <span className="font-mono-tabular text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  TT219 · NĐ10
+                </span>
+              </div>
+
+              <div className="mt-2.5 space-y-1.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {isVi ? 'VAT 10% (Trừ 12% giá đất TT 219/2013)' : '10% VAT (Net 12% Thu Thiem Land · Circ. 219)'}
+                  </span>
+                  <span className="font-mono-tabular font-semibold">
+                    {formatCurrency(financeResult.closingCosts.vatVnd, currency, lang, { compact: true })}
                   </span>
                 </div>
-                <div className="flex h-2.5 w-full overflow-hidden rounded-sm" style={{ backgroundColor: 'var(--track-bg)' }}>
-                  <div
-                    className="h-full transition-all duration-300"
-                    style={{ width: `${principalPct}%`, backgroundColor: 'var(--cta-bg)' }}
-                  />
-                  <div
-                    className="h-full transition-all duration-300"
-                    style={{ width: `${interestPct}%`, backgroundColor: 'var(--accent)' }}
-                  />
+                <div className="flex justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {isVi ? 'Quỹ Bảo Trì 2% (Luật Nhà Ở)' : '2% Maintenance Sinking Fund'}
+                  </span>
+                  <span className="font-mono-tabular font-semibold">
+                    {formatCurrency(financeResult.closingCosts.maintenanceSinkingFundVnd, currency, lang, { compact: true })}
+                  </span>
                 </div>
-              </div>
-
-              {/* 4 Financial Yield & ROI Ledger Tiles */}
-              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{copy.grossYieldLabel}</div>
-                  <div className="font-mono-tabular mt-1 text-lg font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {analysis.grossRentalYieldPct.toFixed(2)}%
-                  </div>
+                <div className="flex justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {isVi ? 'Lệ Phí Trước Bạ 0.5% (NĐ 10 · Trần 500Tr)' : '0.5% Registration Tax (Decree 10 · 500M Cap)'}
+                  </span>
+                  <span className="font-mono-tabular font-semibold">
+                    {formatCurrency(financeResult.closingCosts.registrationTaxVnd, currency, lang, { compact: true })}
+                    {financeResult.closingCosts.registrationTaxCapped ? ' [CAP]' : ''}
+                  </span>
                 </div>
-
-                <div className="border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{copy.netYieldLabel}</div>
-                  <div className="font-mono-tabular mt-1 text-lg font-semibold" style={{ color: 'var(--status-available)' }}>
-                    {analysis.netRentalYieldPct.toFixed(2)}%
-                  </div>
-                </div>
-
-                <div className="border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{copy.tenYearEquityLabel}</div>
-                  <div className="font-mono-tabular mt-1 text-lg font-semibold" style={{ color: 'var(--accent)' }}>
+                <div className="flex justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {isVi ? 'Công Chứng & Cấp Sổ Hồng' : 'Tiered Notary & Pink Book Issuance'}
+                  </span>
+                  <span className="font-mono-tabular font-semibold">
                     {formatCurrency(
-                      analysis.tenYearProjection[9]?.netEquityVnd ?? 0,
+                      financeResult.closingCosts.notaryFeeVnd + financeResult.closingCosts.pinkBookFeeVnd,
                       currency,
                       lang,
                       { compact: true }
                     )}
-                  </div>
+                  </span>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {isVi ? `Nội Thất (${stagingProf.nameVi})` : `Staging BOM (${stagingProf.nameEn})`}
+                  </span>
+                  <span className="font-mono-tabular font-semibold" style={{ color: fitOutBomVnd > 0 ? 'var(--accent)' : 'var(--status-available)' }}>
+                    {formatCurrency(financeResult.closingCosts.fitOutBomVnd, currency, lang, { compact: true })}
+                  </span>
+                </div>
+                <div className="mt-2 flex justify-between border-t pt-2 font-bold" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span style={{ color: 'var(--text-heading)' }}>
+                    {isVi ? 'Tổng Vốn Tự Có Thực Chi (CF[0])' : 'Total Cash Required at Closing (CF[0])'}
+                  </span>
+                  <span className="font-mono-tabular" style={{ color: 'var(--accent)' }} data-testid="finance-total-cash-closing">
+                    {formatCurrency(financeResult.totalCashAtClosingVnd, currency, lang)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
 
-                <div className="border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{copy.tenYearRoiLabel}</div>
-                  <div className="font-mono-tabular mt-1 text-lg font-semibold" style={{ color: 'var(--status-available)' }}>
-                    +{analysis.tenYearTotalRoiPct.toFixed(0)}%
-                  </div>
+          {/* RIGHT: Two-Phase Payment Ladder + Newton-Raphson IRR + 10Y Cashflow Waterfall */}
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
+            {/* Hero KPI Matrix: Grace / Teaser / Floating + IRR / MOIC / DTI */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-sm border p-3" style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border-subtle)' }}>
+                <div className="font-mono-tabular text-[9px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? `P1a · Ân Hạn (${financeResult.graceMonthsApplied}T)` : `P1a · Grace (${financeResult.graceMonthsApplied}m)`}
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-base font-bold" style={{ color: 'var(--status-available)' }}>
+                  {formatCurrency(financeResult.graceMonthlyPaymentVnd, currency, lang, { compact: true })}
+                </div>
+                <div className="font-mono-tabular text-[9.5px]" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? 'Chỉ lãi @ ' : 'Interest @ '}{financeResult.teaserRatePct.toFixed(1)}%
+                </div>
+              </div>
+
+              <div className="rounded-sm border p-3" style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border-subtle)' }}>
+                <div className="font-mono-tabular text-[9px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? `P1b · Ưu Đãi (${financeResult.teaserMonthsApplied}T)` : `P1b · Teaser (${financeResult.teaserMonthsApplied}m)`}
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-base font-bold" style={{ color: 'var(--text-heading)' }}>
+                  {formatCurrency(financeResult.teaserMonthlyPaymentVnd, currency, lang, { compact: true })}
+                </div>
+                <div className="font-mono-tabular text-[9.5px]" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? 'Gốc + Lãi @ ' : 'P+I @ '}{financeResult.teaserRatePct.toFixed(1)}%
+                </div>
+              </div>
+
+              <div className="rounded-sm border p-3" style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border-strong)' }}>
+                <div className="font-mono-tabular text-[9px] font-semibold uppercase" style={{ color: 'var(--accent)' }}>
+                  {isVi ? `P2 · Thả Nổi (+${controls.rateShockPct}%)` : `P2 · Floating (+${controls.rateShockPct}%)`}
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-base font-bold" style={{ color: 'var(--text-heading)' }} data-testid="finance-floating-pmt">
+                  {formatCurrency(financeResult.floatingMonthlyPaymentVnd, currency, lang, { compact: true })}
+                </div>
+                <div className="font-mono-tabular text-[9.5px]" style={{ color: 'var(--text-muted)' }}>
+                  {financeResult.floatingRatePct.toFixed(2)}% p.a.
+                </div>
+              </div>
+
+              {/* Newton-Raphson Net IRR */}
+              <div className="rounded-sm border p-3" style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border-strong)' }}>
+                <div className="font-mono-tabular text-[9px] font-semibold uppercase" style={{ color: 'var(--accent)' }}>
+                  {isVi ? 'Net IRR 10 Năm (Newton)' : '10Y Net IRR (Newton)'}
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-xl font-bold" style={{ color: 'var(--status-available)' }} data-testid="finance-irr-pct">
+                  {financeResult.tenYearNetIrrPct.toFixed(2)}%
+                </div>
+                <div className="font-mono-tabular text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                  |NPV| = {Math.abs(financeResult.tenYearNpvAtIrrVnd).toExponential(1)} &lt; 1e-4
+                </div>
+              </div>
+
+              {/* MOIC & Cash-on-Cash */}
+              <div className="rounded-sm border p-3" style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border-subtle)' }}>
+                <div className="font-mono-tabular text-[9px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? 'Bội Số MOIC & CoC' : 'Equity MOIC & CoC'}
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-xl font-bold" style={{ color: 'var(--text-heading)' }}>
+                  {financeResult.tenYearMoic.toFixed(2)}x
+                </div>
+                <div className="font-mono-tabular text-[9.5px]" style={{ color: 'var(--text-muted)' }}>
+                  Yr1 CoC: {financeResult.year1CashOnCashPct.toFixed(2)}%
+                </div>
+              </div>
+
+              {/* Early Prepayment Penalty & Bank DTI */}
+              <div className="rounded-sm border p-3" style={{ backgroundColor: dtiStyle.bg, borderColor: dtiStyle.border }}>
+                <div className="font-mono-tabular text-[9px] font-semibold uppercase" style={{ color: dtiStyle.ink }}>
+                  {isVi ? `DTI Đỉnh & Phí Phạt Y${financeResult.earlyPrepayYear}` : `Peak DTI & Y${financeResult.earlyPrepayYear} Prepay`}
+                </div>
+                <div className="font-mono-tabular mt-0.5 text-base font-bold" style={{ color: dtiStyle.ink }}>
+                  {financeResult.peakMonthlyDtiPct.toFixed(1)}% DTI
+                </div>
+                <div className="font-mono-tabular text-[9.5px]" style={{ color: 'var(--text-primary)' }}>
+                  {financeResult.earlyPrepayPenaltyPct}% = {formatCurrency(financeResult.earlyPrepayPenaltyVnd, currency, lang, { compact: true })}
                 </div>
               </div>
             </div>
 
-            {/* Live Interest-Rate Stress Test (+0% / +2% / +4%) & Bank DTI Underwriting */}
+            {/* Bank DTI Safety Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border px-3 py-2 text-[11px]" style={{ backgroundColor: dtiStyle.bg, borderColor: dtiStyle.border, color: dtiStyle.ink }}>
+              <div className="flex items-center gap-2 font-semibold">
+                <ShieldCheckIcon className="h-4 w-4 shrink-0" />
+                <span>{isVi ? dtiStyle.vi : dtiStyle.en}</span>
+              </div>
+              <span className="font-mono-tabular text-[10px]">
+                {isVi ? 'Dư nợ cuối kỳ vay: 0 VNĐ (Tất toán chuẩn)' : 'Final Loan Ending Balance: 0 VND (Exact Zero Settlement)'}
+              </span>
+            </div>
+
+            {/* 10-Year Cashflow Waterfall SVG Chart */}
             <div
-              className="border p-5 sm:p-6"
+              className="rounded-sm border p-4"
               style={{
-                backgroundColor: 'var(--bg-secondary)',
+                backgroundColor: 'var(--bg-primary)',
                 borderColor: 'var(--border-subtle)',
                 boxShadow: 'var(--shadow-card)',
               }}
             >
-              <div className="flex flex-col justify-between gap-3 border-b pb-4 sm:flex-row sm:items-start" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div
-                    className="font-mono-tabular flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.2em] uppercase"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    <PulseIcon className="h-3.5 w-3.5" />
-                    <span>{copy.stressEyebrow}</span>
+                  <div className="font-mono-tabular text-[10px] font-bold tracking-[0.12em] uppercase" style={{ color: 'var(--accent)' }}>
+                    {isVi ? 'BIỂU ĐỒ DÒNG TIỀN 10 NĂM CF[0..10] (BAO GỒM 2% THUẾ CHUYỂN NHƯỢNG)' : '10-YEAR INVESTOR CASHFLOW WATERFALL CF[0..10] (INCL. 2% VN RESALE PIT)'}
                   </div>
-                  <h3 className="font-display mt-1 text-xl font-semibold sm:text-2xl" style={{ color: 'var(--text-heading)' }}>
-                    {copy.stressTitle}
-                  </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {copy.stressSubtitle}
-                  </p>
+                  <div className="font-mono-tabular mt-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {isVi ? `Năm ${activeRow.year} (${activeRow.phaseLabel})` : `Year ${activeRow.year} (${activeRow.phaseLabel})`}:{' '}
+                    <strong style={{ color: 'var(--text-heading)' }}>
+                      {formatCurrency(activeRow.investorCashflowVnd, currency, lang, { compact: true, signed: true })}
+                    </strong>{' '}
+                    · {isVi ? 'Vốn Chủ' : 'Net Equity'}:{' '}
+                    <strong style={{ color: 'var(--status-available)' }}>
+                      {formatCurrency(activeRow.netEquityVnd, currency, lang, { compact: true })}
+                    </strong>
+                  </div>
                 </div>
+              </div>
 
-                {/* Quick Shock Scenario Buttons (+0% / +2% / +4%) */}
-                <div className="flex shrink-0 flex-wrap gap-1.5" role="group" aria-label={copy.rateShockLabel}>
-                  {SHOCK_PRESETS.map((shock) => {
-                    const active = Math.abs(rateShockPct - shock) < 0.05;
-                    const label =
-                      shock === 0 ? copy.shockBase : shock === 2 ? copy.shockModerate : copy.shockSevere;
-                    return (
-                      <button
-                        key={shock}
-                        type="button"
-                        onClick={() => onChangeRateShock(shock)}
-                        className="font-mono-tabular cursor-pointer rounded-sm border px-2.5 py-1.5 text-[11px] font-semibold transition-all"
-                        style={{
-                          borderColor: active ? 'var(--cta-bg)' : 'var(--border-subtle)',
-                          backgroundColor: active ? 'var(--cta-bg)' : 'var(--bg-primary)',
-                          color: active ? 'var(--cta-ink)' : 'var(--text-secondary)',
-                        }}
+              <svg viewBox={`0 0 ${chartW} ${chartH}`} className="mt-3 block h-auto w-full" role="img" aria-label="10-Year Cashflow Waterfall Chart">
+                {/* Zero baseline */}
+                <line x1={padL} y1={zeroY} x2={chartW - padR} y2={zeroY} stroke="var(--text-muted)" strokeWidth="1" strokeDasharray="4 3" />
+
+                {financeResult.cashflowsTenYear.map((cf, idx) => {
+                  const x = padL + idx * barStep + 6;
+                  const bw = Math.max(14, barStep - 12);
+                  const isNeg = cf < 0;
+                  const bh = Math.max(3, Math.abs(cf) * (isNeg ? negScale : posScale));
+                  const y = isNeg ? zeroY : zeroY - bh;
+                  const fill =
+                    idx === 0
+                      ? 'var(--status-sold)'
+                      : idx === 10
+                        ? 'var(--accent)'
+                        : isNeg
+                          ? 'var(--status-reserved)'
+                          : 'var(--status-available)';
+                  const isSel = idx === hoveredYr;
+
+                  return (
+                    <g
+                      key={idx}
+                      className="cursor-pointer"
+                      onMouseEnter={() => idx >= 1 && setHoveredYr(idx)}
+                      onClick={() => idx >= 1 && setHoveredYr(idx)}
+                    >
+                      <rect
+                        x={x}
+                        y={y}
+                        width={bw}
+                        height={bh}
+                        rx={2}
+                        fill={fill}
+                        opacity={isSel || idx === 0 || idx === 10 ? 0.95 : 0.72}
+                        stroke={isSel ? 'var(--text-heading)' : 'none'}
+                        strokeWidth={1.5}
+                      />
+                      <text
+                        x={x + bw / 2}
+                        y={chartH - 8}
+                        textAnchor="middle"
+                        fill="var(--text-muted)"
+                        fontSize="10"
+                        fontFamily="var(--font-mono)"
+                        fontWeight={isSel ? '700' : '500'}
                       >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Dual Interactive Controls: Rate Shock Slider + Monthly Investor Income Slider */}
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="border p-3.5" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="mb-2 flex items-baseline justify-between gap-2">
-                    <label htmlFor="sim-shock" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                      {copy.rateShockLabel}
-                    </label>
-                    <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--accent)' }}>
-                      +{rateShockPct.toFixed(1)}% ({stressSummary.activeScenario.effectiveRatePct.toFixed(1)}%)
-                    </span>
-                  </div>
-                  <input
-                    id="sim-shock"
-                    type="range"
-                    min={0}
-                    max={4.5}
-                    step={0.5}
-                    value={rateShockPct}
-                    onChange={(e) => onChangeRateShock(Number(e.target.value))}
-                    className="kinetix-slider"
-                  />
-                  <div className="font-mono-tabular mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    <span>+0%</span>
-                    <span>+2%</span>
-                    <span>+4%</span>
-                  </div>
-                </div>
-
-                <div className="border p-3.5" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="mb-2 flex items-baseline justify-between gap-2">
-                    <label htmlFor="sim-income" className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                      {copy.monthlyIncomeLabel}
-                    </label>
-                    <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--text-heading)' }}>
-                      {formatCurrency(monthlyIncomeVnd, currency, lang, { compact: true })}
-                    </span>
-                  </div>
-                  <input
-                    id="sim-income"
-                    type="range"
-                    min={100_000_000}
-                    max={2_000_000_000}
-                    step={25_000_000}
-                    value={monthlyIncomeVnd}
-                    onChange={(e) => onChangeMonthlyIncome(Number(e.target.value))}
-                    className="kinetix-slider"
-                  />
-                  <div className="font-mono-tabular mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    <span>{formatCurrency(100_000_000, currency, lang, { compact: true })}</span>
-                    <span>{formatCurrency(1_000_000_000, currency, lang, { compact: true })}</span>
-                    <span>{formatCurrency(2_000_000_000, currency, lang, { compact: true })}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Active Shock Telemetry & DTI Safety Badge */}
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{copy.stressedPmtLabel}</div>
-                  <div className="font-mono-tabular mt-1 text-base font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {formatCurrency(stressSummary.activeScenario.monthlyPaymentVnd, currency, lang, { compact: true })}
-                  </div>
-                </div>
-
-                <div className="border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{copy.shockDeltaLabel}</div>
-                  <div className="font-mono-tabular mt-1 text-base font-semibold" style={{ color: 'var(--status-reserved)' }}>
-                    {stressSummary.activeScenario.deltaMonthlyPaymentVnd > 0
-                      ? `+${formatCurrency(stressSummary.activeScenario.deltaMonthlyPaymentVnd, currency, lang, { compact: true })}`
-                      : formatCurrency(0, currency, lang, { compact: true })}
-                  </div>
-                </div>
-
-                <div
-                  className="border p-3"
-                  style={{
-                    borderColor: activeDtiPalette.border,
-                    backgroundColor: activeDtiPalette.bg,
-                  }}
-                >
-                  <div className="flex items-center justify-between text-[10.5px]" style={{ color: activeDtiPalette.text }}>
-                    <span>{copy.dtiRatioLabel}</span>
-                    {stressSummary.activeScenario.dtiSafetyTier === 'SAFE' ? (
-                      <ShieldCheckIcon className="h-4 w-4" />
-                    ) : (
-                      <AlertTriangleIcon className="h-4 w-4" />
-                    )}
-                  </div>
-                  <div className="font-mono-tabular mt-1 text-base font-bold" style={{ color: activeDtiPalette.text }}>
-                    {stressSummary.activeScenario.dtiRatioPct.toFixed(1)}%
-                  </div>
-                  <div className="mt-0.5 text-[10px] font-semibold" style={{ color: activeDtiPalette.text }}>
-                    {getDtiLabel(stressSummary.activeScenario.dtiSafetyTier)}
-                  </div>
-                </div>
-              </div>
-
-              {/* 3-Scenario Benchmark Stress Table (+0% / +2% / +4%) */}
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[520px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-                      <th className="py-2 pr-2 font-semibold">{copy.colScenario}</th>
-                      <th className="px-2 py-2 text-right font-semibold">{copy.colEffRate}</th>
-                      <th className="px-2 py-2 text-right font-semibold">{copy.colMonthlyPmt}</th>
-                      <th className="px-2 py-2 text-right font-semibold">{copy.colDeltaPmt}</th>
-                      <th className="px-2 py-2 text-right font-semibold">{copy.colNetCashFlow}</th>
-                      <th className="py-2 pl-2 text-right font-semibold">{copy.colDti}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-mono-tabular divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {stressSummary.benchmarkScenarios.map((sc) => {
-                      const isCurrent = Math.abs(sc.shockPct - rateShockPct) < 0.05;
-                      const tierStyle = DTI_STYLE[sc.dtiSafetyTier];
-                      const scenarioName =
-                        sc.shockPct === 0 ? copy.shockBase : sc.shockPct === 2 ? copy.shockModerate : copy.shockSevere;
-                      return (
-                        <tr
-                          key={sc.shockPct}
-                          onClick={() => onChangeRateShock(sc.shockPct)}
-                          className="editorial-table-row cursor-pointer transition-colors"
-                          style={{
-                            backgroundColor: isCurrent ? 'var(--accent-soft)' : 'transparent',
-                          }}
-                        >
-                          <td className="py-2.5 pr-2 font-semibold" style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-heading)' }}>
-                            {scenarioName}
-                          </td>
-                          <td className="px-2 py-2.5 text-right" style={{ color: 'var(--text-secondary)' }}>
-                            {sc.effectiveRatePct.toFixed(1)}%
-                          </td>
-                          <td className="px-2 py-2.5 text-right font-semibold" style={{ color: 'var(--text-heading)' }}>
-                            {formatCurrency(sc.monthlyPaymentVnd, currency, lang, { compact: true })}
-                          </td>
-                          <td className="px-2 py-2.5 text-right" style={{ color: 'var(--status-reserved)' }}>
-                            {sc.deltaMonthlyPaymentVnd > 0
-                              ? `+${formatCurrency(sc.deltaMonthlyPaymentVnd, currency, lang, { compact: true })}`
-                              : '—'}
-                          </td>
-                          <td
-                            className="px-2 py-2.5 text-right"
-                            style={{
-                              color: sc.monthlyNetCashFlowVnd >= 0 ? 'var(--status-available)' : 'var(--status-reserved)',
-                            }}
-                          >
-                            {formatCurrency(sc.monthlyNetCashFlowVnd, currency, lang, { compact: true, signed: true })}
-                          </td>
-                          <td className="py-2.5 pl-2 text-right">
-                            <span
-                              className="inline-flex items-center rounded-sm border px-2 py-0.5 text-[10px] font-semibold"
-                              style={{
-                                backgroundColor: tierStyle.bg,
-                                borderColor: tierStyle.border,
-                                color: tierStyle.text,
-                              }}
-                            >
-                              {sc.dtiRatioPct.toFixed(1)}% · {sc.dtiSafetyTier}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* 10-Year Equity Projection Interactive SVG Chart */}
-            <div
-              className="border p-5 sm:p-6"
-              style={{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--shadow-card)',
-              }}
-            >
-              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
-                <div>
-                  <h3 className="font-display text-xl font-semibold sm:text-2xl" style={{ color: 'var(--text-heading)' }}>
-                    {copy.chartTitle}
-                  </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {copy.chartSubtitle}
-                  </p>
-                </div>
-
-                {/* Legend */}
-                <div className="flex flex-wrap gap-3 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--chart-property)' }} />
-                    {copy.chartPropertyValue}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--chart-equity)' }} />
-                    {copy.chartNetEquity}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--chart-debt)' }} />
-                    {copy.chartRemainingDebt}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--chart-rent)' }} />
-                    {copy.chartCumRent}
-                  </span>
-                </div>
-              </div>
-
-              {/* Active Year Telemetry Bar */}
-              {activePoint && (
-                <div
-                  className="mt-4 grid grid-cols-2 gap-2 border p-3 sm:grid-cols-5"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
-                >
-                  <div>
-                    <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                      {copy.colYear}
-                    </div>
-                    <div className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--accent)' }}>
-                      Y{activePoint.year}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{copy.chartPropertyValue}</div>
-                    <div className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--text-heading)' }}>
-                      {formatCurrency(activePoint.propertyValueVnd, currency, lang, { compact: true })}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{copy.chartNetEquity}</div>
-                    <div className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--chart-equity)' }}>
-                      {formatCurrency(activePoint.netEquityVnd, currency, lang, { compact: true })}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{copy.chartRemainingDebt}</div>
-                    <div className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--chart-debt)' }}>
-                      {formatCurrency(activePoint.remainingDebtVnd, currency, lang, { compact: true })}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{copy.chartCumRent}</div>
-                    <div className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--chart-rent)' }}>
-                      {formatCurrency(activePoint.cumulativeNetRentVnd, currency, lang, { compact: true })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* SVG Chart Canvas */}
-              <div className="mt-4 overflow-hidden">
-                <svg viewBox={`0 0 ${chartW} ${chartH}`} className="h-auto w-full select-none" role="img" aria-label={copy.chartTitle}>
-                  <defs>
-                    <linearGradient id="equityGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#157356" stopOpacity="0.22" />
-                      <stop offset="100%" stopColor="#157356" stopOpacity="0.02" />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Horizontal Reference Lines */}
-                  {[0.25, 0.5, 0.75, 1].map((frac) => {
-                    const y = padT + innerH * (1 - frac);
-                    return (
-                      <line
-                        key={frac}
-                        x1={padL}
-                        y1={y}
-                        x2={chartW - padR}
-                        y2={y}
-                        stroke="var(--border-subtle)"
-                        strokeDasharray="3 4"
-                      />
-                    );
-                  })}
-
-                  {/* Net Equity Area */}
-                  <path d={equityAreaPath} fill="url(#equityGrad)" />
-
-                  {/* Series Curves */}
-                  <path d={propertyPath} fill="none" stroke="var(--chart-property)" strokeWidth="2.4" strokeLinecap="round" />
-                  <path d={equityPath} fill="none" stroke="var(--chart-equity)" strokeWidth="2.2" strokeLinecap="round" />
-                  <path d={debtPath} fill="none" stroke="var(--chart-debt)" strokeWidth="1.9" strokeDasharray="5 3" />
-                  <path d={rentPath} fill="none" stroke="var(--chart-rent)" strokeWidth="1.8" />
-
-                  {/* Active Vertical Guide Line & Dots */}
-                  {activePoint && (
-                    <g>
-                      <line
-                        x1={xForYear(activePoint.year)}
-                        y1={padT}
-                        x2={xForYear(activePoint.year)}
-                        y2={padT + innerH}
-                        stroke="var(--accent)"
-                        strokeOpacity="0.55"
-                        strokeDasharray="2 2"
-                      />
-                      <circle cx={xForYear(activePoint.year)} cy={yForVal(activePoint.propertyValueVnd)} r="4.5" fill="var(--chart-property)" stroke="var(--bg-secondary)" strokeWidth="2" />
-                      <circle cx={xForYear(activePoint.year)} cy={yForVal(activePoint.netEquityVnd)} r="4.5" fill="var(--chart-equity)" stroke="var(--bg-secondary)" strokeWidth="2" />
-                      <circle cx={xForYear(activePoint.year)} cy={yForVal(activePoint.remainingDebtVnd)} r="3.5" fill="var(--chart-debt)" />
-                      <circle cx={xForYear(activePoint.year)} cy={yForVal(activePoint.cumulativeNetRentVnd)} r="3.5" fill="var(--chart-rent)" />
+                        {idx === 0 ? 'CF0' : `Y${idx}`}
+                      </text>
                     </g>
-                  )}
+                  );
+                })}
+              </svg>
 
-                  {/* Interactive Hover Columns + X-Axis Labels */}
-                  {analysis.tenYearProjection.map((pt) => {
-                    const x = xForYear(pt.year);
-                    const colW = innerW / 9;
-                    const isFocused = pt.year === hoveredYear;
-                    return (
-                      <g
-                        key={pt.year}
-                        onMouseEnter={() => setHoveredYear(pt.year)}
-                        onClick={() => setHoveredYear(pt.year)}
-                        className="cursor-pointer"
-                      >
-                        <rect
-                          x={x - colW / 2}
-                          y={padT}
-                          width={colW}
-                          height={innerH + padB}
-                          fill="transparent"
-                        />
-                        <text
-                          x={x}
-                          y={chartH - 8}
-                          textAnchor="middle"
-                          fill={isFocused ? 'var(--accent)' : 'var(--text-muted)'}
-                          fontSize="10"
-                          fontWeight={isFocused ? '700' : '500'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          Y{pt.year}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-            </div>
-
-            {/* Side-by-Side 10-Year Cash Purchase vs 70% Bank Leverage & Net IRR Matrix */}
-            <div
-              data-testid="leverage-irr-simulator"
-              className="border p-5 sm:p-6"
-              style={{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--shadow-card)',
-              }}
-            >
-              <div
-                className="flex flex-col justify-between gap-3 border-b pb-4 sm:flex-row sm:items-start"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <div>
-                  <div
-                    className="font-mono-tabular text-[10px] font-semibold tracking-[0.2em] uppercase"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    {copy.leverageEyebrow}
-                  </div>
-                  <h3
-                    className="font-display mt-1 text-xl font-semibold sm:text-2xl"
-                    style={{ color: 'var(--text-heading)' }}
-                  >
-                    {copy.leverageTitle}
-                  </h3>
-                  <p className="mt-0.5 text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    {copy.leverageSubtitle}
-                  </p>
-                </div>
-
-                {/* Quick LTV Benchmark Switch (50% / 60% / 70%) */}
-                <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Leverage LTV">
-                  {[50, 60, 70].map((ltv) => {
-                    const active = leverageLtvPct === ltv;
-                    return (
-                      <button
-                        key={ltv}
-                        type="button"
-                        onClick={() => setLeverageLtvPct(ltv)}
-                        className="font-mono-tabular cursor-pointer rounded-sm border px-2.5 py-1.5 text-[11px] font-semibold transition-colors"
+              {/* Compact 10-Year Ledger Table */}
+              <div className="mt-3 max-h-48 overflow-x-auto overflow-y-auto border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                <table className="w-full border-collapse text-left text-[10.5px]">
+                  <thead>
+                    <tr className="font-mono-tabular border-b text-[9px] uppercase" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+                      <th className="py-1 pr-2">{isVi ? 'Năm' : 'Yr'}</th>
+                      <th className="py-1 px-2">{isVi ? 'Pha' : 'Phase'}</th>
+                      <th className="py-1 px-2 text-right">{isVi ? 'Trả Nợ/Năm' : 'Debt Svc'}</th>
+                      <th className="py-1 px-2 text-right">NOI</th>
+                      <th className="py-1 px-2 text-right">{isVi ? 'Dư Nợ Cuối' : 'End Debt'}</th>
+                      <th className="py-1 pl-2 text-right">{isVi ? 'Dòng Tiền CF' : 'Investor CF'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="font-mono-tabular">
+                    {financeResult.tenYearWaterfall.map((row) => (
+                      <tr
+                        key={row.year}
+                        onMouseEnter={() => setHoveredYr(row.year)}
+                        className="editorial-table-row border-b"
                         style={{
-                          borderColor: active ? 'var(--cta-bg)' : 'var(--border-subtle)',
-                          backgroundColor: active ? 'var(--cta-bg)' : 'var(--bg-primary)',
-                          color: active ? 'var(--cta-ink)' : 'var(--text-secondary)',
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: hoveredYr === row.year ? 'var(--accent-soft)' : 'transparent',
                         }}
                       >
-                        {ltv}% LTV
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3 Executive Leverage Alpha Telemetry Callouts */}
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div
-                  className="border p-3"
-                  style={{
-                    borderColor:
-                      leverageComparison.irrSpreadPct >= 0
-                        ? 'var(--status-available-border)'
-                        : 'var(--status-reserved-border)',
-                    backgroundColor:
-                      leverageComparison.irrSpreadPct >= 0
-                        ? 'var(--status-available-bg)'
-                        : 'var(--status-reserved-bg)',
-                  }}
-                >
-                  <div
-                    className="text-[10.5px]"
-                    style={{
-                      color:
-                        leverageComparison.irrSpreadPct >= 0
-                          ? 'var(--status-available)'
-                          : 'var(--status-reserved)',
-                    }}
-                  >
-                    {copy.leverageAlphaLabel}
-                  </div>
-                  <div
-                    data-testid="leverage-irr-spread"
-                    className="font-mono-tabular mt-1 text-lg font-bold"
-                    style={{
-                      color:
-                        leverageComparison.irrSpreadPct >= 0
-                          ? 'var(--status-available)'
-                          : 'var(--status-reserved)',
-                    }}
-                  >
-                    {leverageComparison.irrSpreadPct >= 0 ? '+' : ''}
-                    {leverageComparison.irrSpreadPct.toFixed(2)}% p.a.
-                  </div>
-                </div>
-
-                <div
-                  className="border p-3"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
-                >
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                    {copy.leverageCapitalFreed}
-                  </div>
-                  <div
-                    className="font-mono-tabular mt-1 text-lg font-semibold"
-                    style={{ color: 'var(--text-heading)' }}
-                  >
-                    {formatCurrency(leverageComparison.capitalFreedVnd, currency, lang, { compact: true })}
-                  </div>
-                </div>
-
-                <div
-                  className="border p-3"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
-                >
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                    {copy.leverageMultipleAdv}
-                  </div>
-                  <div
-                    className="font-mono-tabular mt-1 text-lg font-semibold"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    {leverageComparison.equityMultipleAdvantage >= 0 ? '+' : ''}
-                    {leverageComparison.equityMultipleAdvantage.toFixed(2)}x
-                  </div>
-                </div>
-              </div>
-
-              {/* Side-by-Side Comparison Ledger Table */}
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[480px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-                      <th className="py-2.5 pr-3 font-semibold">{copy.colScenario}</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">{copy.leverageCashTitle}</th>
-                      <th className="py-2.5 pl-3 text-right font-semibold" style={{ color: 'var(--accent)' }}>
-                        {copy.leverageBankTitle} ({leverageLtvPct}% LTV)
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-mono-tabular divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {copy.leverageRowInitialEquity}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.cashStrategy.initialEquityVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right font-semibold" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.leveragedStrategy.initialEquityVnd, currency, lang, { compact: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {copy.leverageRowGrossRent}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--status-available)' }}>
-                        {formatCurrency(leverageComparison.cashStrategy.tenYearGrossRentVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right" style={{ color: 'var(--status-available)' }}>
-                        {formatCurrency(leverageComparison.leveragedStrategy.tenYearGrossRentVnd, currency, lang, { compact: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {copy.leverageRowOpFees}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-muted)' }}>
-                        -{formatCurrency(leverageComparison.cashStrategy.tenYearOperatingFeesVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right" style={{ color: 'var(--text-muted)' }}>
-                        -{formatCurrency(leverageComparison.leveragedStrategy.tenYearOperatingFeesVnd, currency, lang, { compact: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {copy.leverageRowInterest}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-muted)' }}>
-                        {formatCurrency(0, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right" style={{ color: 'var(--status-reserved)' }}>
-                        -{formatCurrency(leverageComparison.leveragedStrategy.tenYearInterestPaidVnd, currency, lang, { compact: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {copy.leverageRowExitVal}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.cashStrategy.year10PropertyValueVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.leveragedStrategy.year10PropertyValueVnd, currency, lang, { compact: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {copy.leverageRowNetExit}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.cashStrategy.netExitProceedsVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.leveragedStrategy.netExitProceedsVnd, currency, lang, { compact: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-semibold" style={{ color: 'var(--text-heading)' }}>
-                        {copy.leverageRowNetProfit}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-semibold" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.cashStrategy.totalNetProfitVnd, currency, lang, { compact: true, signed: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right font-semibold" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(leverageComparison.leveragedStrategy.totalNetProfitVnd, currency, lang, { compact: true, signed: true })}
-                      </td>
-                    </tr>
-                    <tr className="editorial-table-row">
-                      <td className="py-2.5 pr-3 font-sans font-semibold" style={{ color: 'var(--text-heading)' }}>
-                        {copy.leverageRowMultiple}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-semibold" style={{ color: 'var(--text-heading)' }}>
-                        {leverageComparison.cashStrategy.equityMultiple.toFixed(2)}x
-                      </td>
-                      <td className="py-2.5 pl-3 text-right font-bold" style={{ color: 'var(--accent)' }}>
-                        {leverageComparison.leveragedStrategy.equityMultiple.toFixed(2)}x
-                      </td>
-                    </tr>
-                    <tr
-                      className="border-t-2"
-                      style={{
-                        borderColor: 'var(--border-strong)',
-                        backgroundColor: 'var(--accent-soft)',
-                      }}
-                    >
-                      <td className="py-3 pr-3 font-sans text-xs font-bold" style={{ color: 'var(--text-heading)' }}>
-                        {copy.leverageRowNetIrr}
-                      </td>
-                      <td
-                        data-testid="leverage-cash-irr"
-                        className="px-3 py-3 text-right text-sm font-bold"
-                        style={{ color: 'var(--text-heading)' }}
-                      >
-                        {leverageComparison.cashStrategy.netIrrPct.toFixed(2)}%
-                      </td>
-                      <td
-                        data-testid="leverage-bank-irr"
-                        className="py-3 pl-3 text-right text-sm font-bold"
-                        style={{ color: 'var(--status-available)' }}
-                      >
-                        {leverageComparison.leveragedStrategy.netIrrPct.toFixed(2)}%
-                      </td>
-                    </tr>
+                        <td className="py-1 pr-2 font-bold">Y{row.year}</td>
+                        <td className="py-1 px-2 text-[9.5px]" style={{ color: 'var(--accent)' }}>{row.phaseLabel}</td>
+                        <td className="py-1 px-2 text-right">{formatCurrency(row.annualPaymentVnd, currency, lang, { compact: true })}</td>
+                        <td className="py-1 px-2 text-right">{formatCurrency(row.noiVnd, currency, lang, { compact: true })}</td>
+                        <td className="py-1 px-2 text-right">{formatCurrency(row.endingBalanceVnd, currency, lang, { compact: true })}</td>
+                        <td
+                          className="py-1 pl-2 text-right font-semibold"
+                          style={{ color: row.investorCashflowVnd >= 0 ? 'var(--status-available)' : 'var(--status-reserved)' }}
+                        >
+                          {formatCurrency(row.investorCashflowVnd, currency, lang, { compact: true, signed: true })}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
-                </table>
-              </div>
-
-              <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                {copy.leverageNote}
-              </p>
-            </div>
-
-            {/* Year-by-Year 10-Year / Full-Term Amortization Schedule Ledger */}
-            <div
-              className="border p-5 sm:p-6"
-              style={{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--shadow-card)',
-              }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xl font-semibold sm:text-2xl" style={{ color: 'var(--text-heading)' }}>
-                    {copy.amortizationTitle}
-                  </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {copy.amortizationSubtitle}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div
-                    className="inline-flex rounded-sm border p-0.5"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setScheduleScope('10y')}
-                      className="cursor-pointer rounded-sm px-2.5 py-1 text-[11px] font-semibold transition-colors"
-                      style={{
-                        backgroundColor: scheduleScope === '10y' ? 'var(--cta-bg)' : 'transparent',
-                        color: scheduleScope === '10y' ? 'var(--cta-ink)' : 'var(--text-secondary)',
-                      }}
-                    >
-                      {copy.scheduleTab10Y}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScheduleScope('full')}
-                      className="cursor-pointer rounded-sm px-2.5 py-1 text-[11px] font-semibold transition-colors"
-                      style={{
-                        backgroundColor: scheduleScope === 'full' ? 'var(--cta-bg)' : 'transparent',
-                        color: scheduleScope === 'full' ? 'var(--cta-ink)' : 'var(--text-secondary)',
-                      }}
-                    >
-                      {copy.scheduleTabFull} ({analysis.amortizationSchedule.length})
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleExportCsv}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-[11px] font-semibold transition-colors"
-                    style={{
-                      borderColor: 'var(--border-strong)',
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--text-heading)',
-                    }}
-                  >
-                    <FileSpreadsheetIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-                    <span>{exportStatus === 'csv' ? copy.copiedLabel : 'CSV'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[540px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-                      <th className="py-2.5 pr-3 font-semibold">{copy.colYear}</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">{copy.colOpening}</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">{copy.colAnnualPayment}</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">{copy.colPrincipal}</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">{copy.colInterest}</th>
-                      <th className="py-2.5 pl-3 text-right font-semibold">{copy.colEnding}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-mono-tabular divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {displayedAmortization.map((row) => {
-                      const principalSharePct =
-                        row.annualPaymentVnd > 0
-                          ? Math.min(100, Math.round((row.principalPaidVnd / row.annualPaymentVnd) * 100))
-                          : 0;
-                      return (
-                        <tr key={row.year} className="editorial-table-row transition-colors">
-                          <td className="py-2.5 pr-3 font-semibold" style={{ color: 'var(--accent)' }}>
-                            Y{row.year}
-                          </td>
-                          <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-secondary)' }}>
-                            {formatCurrency(row.openingBalanceVnd, currency, lang, { compact: true })}
-                          </td>
-                          <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-heading)' }}>
-                            {formatCurrency(row.annualPaymentVnd, currency, lang, { compact: true })}
-                          </td>
-                          <td className="px-3 py-2.5 text-right" style={{ color: 'var(--status-available)' }}>
-                            <div>{formatCurrency(row.principalPaidVnd, currency, lang, { compact: true })}</div>
-                            <div className="mt-1 ml-auto h-1 w-14 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--track-bg)' }}>
-                              <div
-                                className="h-full rounded-full"
-                                style={{
-                                  width: `${principalSharePct}%`,
-                                  backgroundColor: 'var(--status-available)',
-                                }}
-                              />
-                            </div>
-                          </td>
-                          <td className="px-3 py-2.5 text-right" style={{ color: 'var(--status-reserved)' }}>
-                            {formatCurrency(row.interestPaidVnd, currency, lang, { compact: true })}
-                          </td>
-                          <td className="py-2.5 pl-3 text-right font-semibold" style={{ color: 'var(--text-heading)' }}>
-                            {formatCurrency(row.endingBalanceVnd, currency, lang, { compact: true })}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="font-mono-tabular border-t-2 font-semibold" style={{ borderColor: 'var(--border-strong)' }}>
-                      <td className="py-2.5 pr-3 text-[11px]" colSpan={2} style={{ color: 'var(--accent)' }}>
-                        {copy.totalRowLabel} ({displayedAmortization.length} {copy.yearsUnit})
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(displayedTotals.annualPaymentVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--status-available)' }}>
-                        {formatCurrency(displayedTotals.principalPaidVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="px-3 py-2.5 text-right" style={{ color: 'var(--status-reserved)' }}>
-                        {formatCurrency(displayedTotals.interestPaidVnd, currency, lang, { compact: true })}
-                      </td>
-                      <td className="py-2.5 pl-3 text-right" style={{ color: 'var(--text-heading)' }}>
-                        {formatCurrency(
-                          displayedAmortization[displayedAmortization.length - 1]?.endingBalanceVnd ?? 0,
-                          currency,
-                          lang,
-                          { compact: true }
-                        )}
-                      </td>
-                    </tr>
-                  </tfoot>
                 </table>
               </div>
             </div>

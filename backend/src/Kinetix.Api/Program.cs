@@ -28,10 +28,13 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Clean Architecture Domain Services
+// Clean Architecture Domain Services (v6.0)
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ResidenceCatalog>();
 builder.Services.AddSingleton<MortgageUnderwritingEngine>();
+builder.Services.AddSingleton<VietnamFinanceEngine>();
+builder.Services.AddSingleton<SkylineSightlineEngine>();
+builder.Services.AddSingleton<ElevationMicroclimateEngine>();
 builder.Services.AddSingleton<SaigonSolarEngine>();
 builder.Services.AddSingleton<UnitEscrowLocker>();
 builder.Services.AddSingleton<SaigonMarketCatalog>();
@@ -42,7 +45,6 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseCors("KinetixFrontend");
 
-// Strict Security Response Headers
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -58,7 +60,7 @@ app.MapGet("/health", (UnitEscrowLocker escrow, ResidenceCatalog catalog, Saigon
     {
         status = "healthy",
         service = "Kinetix.Api",
-        version = "5.0.0",
+        version = "6.0.0",
         runtime = ".NET 10",
         residencesLoaded = catalog.GetAll().Count,
         saigonDistrictsLoaded = marketCatalog.GetAll().Count,
@@ -84,10 +86,13 @@ v1.MapGet("/residences", (
     {
         parsedTier = tier.Trim().ToUpperInvariant() switch
         {
+            "STUDIO" => BedroomTier.Studio,
             "1BR" or "ONEBR" => BedroomTier.OneBr,
             "2BR" or "TWOBR" => BedroomTier.TwoBr,
-            "3BR" or "THREEBR" => BedroomTier.ThreeBr,
-            "PENTHOUSE" => BedroomTier.Penthouse,
+            "3BR" or "THREEBR" or "3BR_CORNER" => BedroomTier.ThreeBr,
+            "DUPLEX" or "RIVERFRONT_DUPLEX" or "RIVERFRONTDUPLEX" => BedroomTier.RiverfrontDuplex,
+            "SKY_VILLA" or "SKYVILLA" => BedroomTier.SkyVilla,
+            "PENTHOUSE" or "OBSIDIAN_PENTHOUSE" => BedroomTier.Penthouse,
             _ => null
         };
         if (!parsedTier.HasValue)
@@ -156,6 +161,58 @@ v1.MapPost("/underwriting/stress-test", (
 
     var result = engine.EvaluateUnderwriting(request);
     return Results.Ok(result);
+});
+
+// POST /api/v1/finance/vietnam-underwriting (v6.0 5-Bank Two-Phase + Closing Costs + Newton-Raphson IRR)
+v1.MapPost("/finance/vietnam-underwriting", (
+    VietnamFinanceRequest request,
+    VietnamFinanceEngine vnFinance) =>
+{
+    try
+    {
+        var result = vnFinance.Evaluate(request);
+        return Results.Ok(result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new ProblemDetails { Title = "Invalid Vietnam finance request", Detail = ex.Message });
+    }
+});
+
+// GET /api/v1/architecture/sightlines/{unitId} (v6.0 Ray-vs-AABB Sightline Probes)
+v1.MapGet("/architecture/sightlines/{unitId}", (
+    string unitId,
+    ResidenceCatalog catalog,
+    SkylineSightlineEngine sightlines) =>
+{
+    var unit = catalog.GetById(unitId);
+    if (unit is null)
+        return Results.NotFound(new ProblemDetails { Title = "Residence not found", Detail = $"Unit '{unitId}' does not exist." });
+
+    var probes = sightlines.ProbeAllLandmarks(unit.BalconyPosM);
+    return Results.Ok(new
+    {
+        unitId = unit.Id,
+        unitCode = unit.Code,
+        floor = unit.Floor,
+        balconyPosM = unit.BalconyPosM,
+        probes
+    });
+});
+
+// GET /api/v1/architecture/microclimate/{unitId} (v6.0 Elevation Microclimate Simulator)
+v1.MapGet("/architecture/microclimate/{unitId}", (
+    string unitId,
+    ResidenceCatalog catalog,
+    ElevationMicroclimateEngine microclimate) =>
+{
+    var unit = catalog.GetById(unitId);
+    if (unit is null)
+        return Results.NotFound(new ProblemDetails { Title = "Residence not found", Detail = $"Unit '{unitId}' does not exist." });
+
+    var isRiver = unit.Wing is "SE_RIVER" or "SW_SUNSET" or "CROWN_360";
+    var telemetry = microclimate.Compute(unit.ElevationM, unit.Floor, isRiver);
+    return Results.Ok(telemetry);
 });
 
 // POST /api/v1/escrow/hold (requires Idempotency-Key header)

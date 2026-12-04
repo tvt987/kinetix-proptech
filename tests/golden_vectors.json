@@ -1,0 +1,607 @@
+{
+  "schemaVersion": "6.0.0",
+  "project": "The Kinetix Thu Thiem",
+  "generatedNote": "Shared cross-language mathematical invariants verified identically in Vitest (TypeScript) and .NET 10 xUnit (C#).",
+  "areaConservation": {
+    "totalUnits": 36,
+    "minFloor": 4,
+    "maxFloor": 28,
+    "typologyCount": 7,
+    "maxAreaDeltaSqm": 0.05,
+    "spotlightUnits": [
+      {
+        "id": "knx-04a",
+        "code": "K-04A",
+        "floor": 4,
+        "typology": "STUDIO",
+        "areaSqm": 48,
+        "interiorAreaSqm": 40.8,
+        "terraceSqm": 7.2,
+        "priceVnd": 7800000000,
+        "roomCount": 5
+      },
+      {
+        "id": "knx-14sv",
+        "code": "K-14SV",
+        "floor": 14,
+        "typology": "SKY_VILLA",
+        "areaSqm": 253.99,
+        "interiorAreaSqm": 206.58,
+        "terraceSqm": 47.41,
+        "priceVnd": 58500000000,
+        "roomCount": 9
+      },
+      {
+        "id": "knx-24sv",
+        "code": "K-24SV",
+        "floor": 24,
+        "typology": "SKY_VILLA",
+        "areaSqm": 267.98,
+        "interiorAreaSqm": 217.96,
+        "terraceSqm": 50.02,
+        "priceVnd": 64000000000,
+        "roomCount": 9
+      },
+      {
+        "id": "knx-28p",
+        "code": "K-28P",
+        "floor": 28,
+        "typology": "OBSIDIAN_PENTHOUSE",
+        "areaSqm": 348.01,
+        "interiorAreaSqm": 274.2,
+        "terraceSqm": 73.81,
+        "priceVnd": 92000000000,
+        "roomCount": 9
+      }
+    ]
+  },
+  "vietnamClosingCosts": [
+    {
+      "label": "standard-24.1B",
+      "propertyPriceVnd": 24100000000,
+      "fitOutBomVnd": 0,
+      "expected": {
+        "propertyPriceVnd": 24100000000,
+        "landUseDeductionPct": 12,
+        "vatTaxableBaseVnd": 21208000000,
+        "vatVnd": 2120800000,
+        "maintenanceSinkingFundVnd": 482000000,
+        "registrationTaxVnd": 120500000,
+        "registrationTaxCapped": false,
+        "notaryFeeVnd": 22050000,
+        "pinkBookFeeVnd": 2500000,
+        "fitOutBomVnd": 0,
+        "totalStatutoryFeesVnd": 2747850000,
+        "totalClosingCostsVnd": 2747850000,
+        "totalAcquisitionCostVnd": 26847850000
+      }
+    },
+    {
+      "label": "capped-reg-tax-120B",
+      "propertyPriceVnd": 120000000000,
+      "fitOutBomVnd": 2000000000,
+      "expected": {
+        "propertyPriceVnd": 120000000000,
+        "landUseDeductionPct": 12,
+        "vatTaxableBaseVnd": 105600000000,
+        "vatVnd": 10560000000,
+        "maintenanceSinkingFundVnd": 2400000000,
+        "registrationTaxVnd": 500000000,
+        "registrationTaxCapped": true,
+        "notaryFeeVnd": 70000000,
+        "pinkBookFeeVnd": 2500000,
+        "fitOutBomVnd": 2000000000,
+        "totalStatutoryFeesVnd": 13532500000,
+        "totalClosingCostsVnd": 15532500000,
+        "totalAcquisitionCostVnd": 135532500000
+      }
+    }
+  ],
+  "vietnamFiveBankFinance": [
+    {
+      "bankId": "VCB",
+      "input": {
+        "propertyPriceVnd": 24100000000,
+        "downPaymentPct": 30,
+        "loanTermYears": 20,
+        "bankId": "VCB",
+        "graceMonths": 12,
+        "rateShockPct": 2,
+        "earlyPrepayYear": 2,
+        "estimatedMonthlyRentVnd": 148000000,
+        "monthlyMaintenanceFeeVnd": 4879600,
+        "annualAppreciationPct": 7,
+        "monthlyIncomeVnd": 500000000,
+        "fitOutBomVnd": 0
+      },
+      "expected": {
+        "loanPrincipalVnd": 16870000000,
+        "totalCashAtClosingVnd": 9977850000,
+        "graceMonthlyPaymentVnd": 87161667,
+        "teaserMonthlyPaymentVnd": 126107255,
+        "floatingMonthlyPaymentVnd": 183302724,
+        "finalEndingBalanceVnd": 0,
+        "earlyPrepayBalanceVnd": 16389141095,
+        "earlyPrepayPenaltyPct": 2,
+        "earlyPrepayPenaltyVnd": 327782822,
+        "tenYearNetIrrPct": 10.97,
+        "tenYearNpvAtIrrAbsMax": 0.0001,
+        "tenYearMoic": 3.001,
+        "peakMonthlyDtiPct": 36.66,
+        "dtiSafetyTier": "CAUTION"
+      }
+    },
+    {
+      "bankId": "TCB",
+      "input": {
+        "propertyPriceVnd": 24100000000,
+        "downPaymentPct": 30,
+        "loanTermYears": 20,
+        "bankId": "TCB",
+        "graceMonths": 12,
+        "rateShockPct": 2,
+        "earlyPrepayYear": 2,
+        "estimatedMonthlyRentVnd": 148000000,
+        "monthlyMaintenanceFeeVnd": 4879600,
+        "annualAppreciationPct": 7,
+        "monthlyIncomeVnd": 500000000,
+        "fitOutBomVnd": 0
+      },
+      "expected": {
+        "loanPrincipalVnd": 16870000000,
+        "totalCashAtClosingVnd": 9977850000,
+        "graceMonthlyPaymentVnd": 91379167,
+        "teaserMonthlyPaymentVnd": 129031202,
+        "floatingMonthlyPaymentVnd": 187917117,
+        "finalEndingBalanceVnd": 0,
+        "earlyPrepayBalanceVnd": 16404468946,
+        "earlyPrepayPenaltyPct": 2,
+        "earlyPrepayPenaltyVnd": 328089379,
+        "tenYearNetIrrPct": 10.61,
+        "tenYearNpvAtIrrAbsMax": 0.0001,
+        "tenYearMoic": 2.936,
+        "peakMonthlyDtiPct": 37.58,
+        "dtiSafetyTier": "CAUTION"
+      }
+    },
+    {
+      "bankId": "BIDV",
+      "input": {
+        "propertyPriceVnd": 24100000000,
+        "downPaymentPct": 30,
+        "loanTermYears": 20,
+        "bankId": "BIDV",
+        "graceMonths": 12,
+        "rateShockPct": 2,
+        "earlyPrepayYear": 2,
+        "estimatedMonthlyRentVnd": 148000000,
+        "monthlyMaintenanceFeeVnd": 4879600,
+        "annualAppreciationPct": 7,
+        "monthlyIncomeVnd": 500000000,
+        "fitOutBomVnd": 0
+      },
+      "expected": {
+        "loanPrincipalVnd": 16870000000,
+        "totalCashAtClosingVnd": 9977850000,
+        "graceMonthlyPaymentVnd": 88567500,
+        "teaserMonthlyPaymentVnd": 127078072,
+        "floatingMonthlyPaymentVnd": 184615993,
+        "finalEndingBalanceVnd": 0,
+        "earlyPrepayBalanceVnd": 16506560787,
+        "earlyPrepayPenaltyPct": 2,
+        "earlyPrepayPenaltyVnd": 330131216,
+        "tenYearNetIrrPct": 10.55,
+        "tenYearNpvAtIrrAbsMax": 0.0001,
+        "tenYearMoic": 2.941,
+        "peakMonthlyDtiPct": 36.92,
+        "dtiSafetyTier": "CAUTION"
+      }
+    },
+    {
+      "bankId": "HSBC",
+      "input": {
+        "propertyPriceVnd": 24100000000,
+        "downPaymentPct": 30,
+        "loanTermYears": 20,
+        "bankId": "HSBC",
+        "graceMonths": 12,
+        "rateShockPct": 2,
+        "earlyPrepayYear": 2,
+        "estimatedMonthlyRentVnd": 148000000,
+        "monthlyMaintenanceFeeVnd": 4879600,
+        "annualAppreciationPct": 7,
+        "monthlyIncomeVnd": 500000000,
+        "fitOutBomVnd": 0
+      },
+      "expected": {
+        "loanPrincipalVnd": 16870000000,
+        "totalCashAtClosingVnd": 9977850000,
+        "graceMonthlyPaymentVnd": 84350000,
+        "teaserMonthlyPaymentVnd": 124177201,
+        "floatingMonthlyPaymentVnd": 179886583,
+        "finalEndingBalanceVnd": 0,
+        "earlyPrepayBalanceVnd": 16378709078,
+        "earlyPrepayPenaltyPct": 2,
+        "earlyPrepayPenaltyVnd": 327574182,
+        "tenYearNetIrrPct": 11.23,
+        "tenYearNpvAtIrrAbsMax": 0.0001,
+        "tenYearMoic": 3.048,
+        "peakMonthlyDtiPct": 35.98,
+        "dtiSafetyTier": "CAUTION"
+      }
+    },
+    {
+      "bankId": "SCB",
+      "input": {
+        "propertyPriceVnd": 24100000000,
+        "downPaymentPct": 30,
+        "loanTermYears": 20,
+        "bankId": "SCB",
+        "graceMonths": 12,
+        "rateShockPct": 2,
+        "earlyPrepayYear": 2,
+        "estimatedMonthlyRentVnd": 148000000,
+        "monthlyMaintenanceFeeVnd": 4879600,
+        "annualAppreciationPct": 7,
+        "monthlyIncomeVnd": 500000000,
+        "fitOutBomVnd": 0
+      },
+      "expected": {
+        "loanPrincipalVnd": 16870000000,
+        "totalCashAtClosingVnd": 9977850000,
+        "graceMonthlyPaymentVnd": 82944167,
+        "teaserMonthlyPaymentVnd": 123217999,
+        "floatingMonthlyPaymentVnd": 179828587,
+        "finalEndingBalanceVnd": 0,
+        "earlyPrepayBalanceVnd": 16373428587,
+        "earlyPrepayPenaltyPct": 2,
+        "earlyPrepayPenaltyVnd": 327468572,
+        "tenYearNetIrrPct": 11.26,
+        "tenYearNpvAtIrrAbsMax": 0.0001,
+        "tenYearMoic": 3.052,
+        "peakMonthlyDtiPct": 35.97,
+        "dtiSafetyTier": "CAUTION"
+      }
+    }
+  ],
+  "sightlineProbes": [
+    {
+      "unitId": "knx-04a",
+      "floor": 4,
+      "balconyPosM": [
+        11.77,
+        16.05,
+        14.28
+      ],
+      "probes": [
+        {
+          "landmarkId": "BASON",
+          "verdict": "PARTIAL",
+          "distanceM": 161.2,
+          "bearingDeg": 236.7,
+          "elevationAngleDeg": 14.35,
+          "clearanceMarginM": 5.57,
+          "blockingObstacleId": "obs-tt-quay-sw"
+        },
+        {
+          "landmarkId": "BITEXCO",
+          "verdict": "OBSTRUCTED",
+          "distanceM": 228.8,
+          "bearingDeg": 314.5,
+          "elevationAngleDeg": 15.19,
+          "clearanceMarginM": -12.71,
+          "blockingObstacleId": "obs-tt-riverfront-nw"
+        },
+        {
+          "landmarkId": "LANDMARK81",
+          "verdict": "CLEAR",
+          "distanceM": 238.9,
+          "bearingDeg": 39.2,
+          "elevationAngleDeg": 22.63,
+          "clearanceMarginM": 8.1,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "MARINA",
+          "verdict": "OBSTRUCTED",
+          "distanceM": 142.4,
+          "bearingDeg": 142.1,
+          "elevationAngleDeg": 12.14,
+          "clearanceMarginM": -1.4,
+          "blockingObstacleId": "obs-tt-quay-se"
+        }
+      ]
+    },
+    {
+      "unitId": "knx-05b",
+      "floor": 5,
+      "balconyPosM": [
+        -17.52,
+        19.65,
+        -8.18
+      ],
+      "probes": [
+        {
+          "landmarkId": "BASON",
+          "verdict": "PARTIAL",
+          "distanceM": 152.5,
+          "bearingDeg": 223.1,
+          "elevationAngleDeg": 13.79,
+          "clearanceMarginM": 6.43,
+          "blockingObstacleId": "obs-tt-quay-sw"
+        },
+        {
+          "landmarkId": "BITEXCO",
+          "verdict": "OBSTRUCTED",
+          "distanceM": 192.6,
+          "bearingDeg": 315.9,
+          "elevationAngleDeg": 17.01,
+          "clearanceMarginM": -15.97,
+          "blockingObstacleId": "obs-tt-riverfront-nw"
+        },
+        {
+          "landmarkId": "LANDMARK81",
+          "verdict": "CLEAR",
+          "distanceM": 241.5,
+          "bearingDeg": 48.7,
+          "elevationAngleDeg": 21.46,
+          "clearanceMarginM": 10.07,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "MARINA",
+          "verdict": "PARTIAL",
+          "distanceM": 177.1,
+          "bearingDeg": 139.1,
+          "elevationAngleDeg": 8.55,
+          "clearanceMarginM": 5.85,
+          "blockingObstacleId": "obs-tt-quay-se"
+        }
+      ]
+    },
+    {
+      "unitId": "knx-14sv",
+      "floor": 14,
+      "balconyPosM": [
+        -3.55,
+        52.05,
+        13.97
+      ],
+      "probes": [
+        {
+          "landmarkId": "BASON",
+          "verdict": "CLEAR",
+          "distanceM": 143.8,
+          "bearingDeg": 233.3,
+          "elevationAngleDeg": 1.57,
+          "clearanceMarginM": 22.04,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "BITEXCO",
+          "verdict": "CLEAR",
+          "distanceM": 211.3,
+          "bearingDeg": 317.3,
+          "elevationAngleDeg": 6.51,
+          "clearanceMarginM": 8.36,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "LANDMARK81",
+          "verdict": "CLEAR",
+          "distanceM": 237,
+          "bearingDeg": 42.2,
+          "elevationAngleDeg": 13.65,
+          "clearanceMarginM": 27.26,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "MARINA",
+          "verdict": "CLEAR",
+          "distanceM": 149.5,
+          "bearingDeg": 137.6,
+          "elevationAngleDeg": -2.32,
+          "clearanceMarginM": 21.25,
+          "blockingObstacleId": null
+        }
+      ]
+    },
+    {
+      "unitId": "knx-24sv",
+      "floor": 24,
+      "balconyPosM": [
+        -3.18,
+        90.45,
+        12.78
+      ],
+      "probes": [
+        {
+          "landmarkId": "BASON",
+          "verdict": "CLEAR",
+          "distanceM": 148.8,
+          "bearingDeg": 233,
+          "elevationAngleDeg": -13.39,
+          "clearanceMarginM": 41,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "BITEXCO",
+          "verdict": "CLEAR",
+          "distanceM": 209.8,
+          "bearingDeg": 317,
+          "elevationAngleDeg": -3.95,
+          "clearanceMarginM": 27.05,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "LANDMARK81",
+          "verdict": "CLEAR",
+          "distanceM": 229.8,
+          "bearingDeg": 42.3,
+          "elevationAngleDeg": 4.38,
+          "clearanceMarginM": 43,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "MARINA",
+          "verdict": "CLEAR",
+          "distanceM": 156.4,
+          "bearingDeg": 138,
+          "elevationAngleDeg": -16.51,
+          "clearanceMarginM": 41.81,
+          "blockingObstacleId": null
+        }
+      ]
+    },
+    {
+      "unitId": "knx-28p",
+      "floor": 28,
+      "balconyPosM": [
+        -3.18,
+        108.05,
+        12.78
+      ],
+      "probes": [
+        {
+          "landmarkId": "BASON",
+          "verdict": "CLEAR",
+          "distanceM": 153.8,
+          "bearingDeg": 233,
+          "elevationAngleDeg": -19.78,
+          "clearanceMarginM": 49.69,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "BITEXCO",
+          "verdict": "CLEAR",
+          "distanceM": 211.7,
+          "bearingDeg": 317,
+          "elevationAngleDeg": -8.71,
+          "clearanceMarginM": 35.63,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "LANDMARK81",
+          "verdict": "CLEAR",
+          "distanceM": 229.2,
+          "bearingDeg": 42.3,
+          "elevationAngleDeg": -0.01,
+          "clearanceMarginM": 46.01,
+          "blockingObstacleId": null
+        },
+        {
+          "landmarkId": "MARINA",
+          "verdict": "CLEAR",
+          "distanceM": 162.3,
+          "bearingDeg": 138,
+          "elevationAngleDeg": -22.48,
+          "clearanceMarginM": 51.23,
+          "blockingObstacleId": null
+        }
+      ]
+    }
+  ],
+  "elevationMicroclimate": [
+    {
+      "unitId": "knx-04a",
+      "floor": 4,
+      "elevationM": 14.4,
+      "isRiverFacing": true,
+      "expected": {
+        "exteriorAcousticDb": 69,
+        "interiorAcousticDb": 25,
+        "windSpeedMs": 3.54,
+        "pm25UgM3": 32.5,
+        "temperatureDeltaC": -0.57
+      }
+    },
+    {
+      "unitId": "knx-14sv",
+      "floor": 14,
+      "elevationM": 50.4,
+      "isRiverFacing": true,
+      "expected": {
+        "exteriorAcousticDb": 62,
+        "interiorAcousticDb": 24,
+        "windSpeedMs": 5.03,
+        "pm25UgM3": 23.6,
+        "temperatureDeltaC": -1
+      }
+    },
+    {
+      "unitId": "knx-28p",
+      "floor": 28,
+      "elevationM": 106.4,
+      "isRiverFacing": true,
+      "expected": {
+        "exteriorAcousticDb": 56.9,
+        "interiorAcousticDb": 24,
+        "windSpeedMs": 6.2,
+        "pm25UgM3": 17.5,
+        "temperatureDeltaC": -1.68
+      }
+    }
+  ],
+  "saigonSolarVectors": [
+    {
+      "input": {
+        "localHour": 12,
+        "season": "VERNAL_EQUINOX",
+        "facadeAzimuthDeg": 180
+      },
+      "expected": {
+        "solarAltitudeDeg": 79.2,
+        "solarAzimuthDeg": 178.7,
+        "directSunHit": true,
+        "exteriorFacadeIrradianceWm2": 336,
+        "interiorSolarGainWm2": 58,
+        "solarNoonCardinal": "S"
+      }
+    },
+    {
+      "input": {
+        "localHour": 12,
+        "season": "SUMMER_SOLSTICE",
+        "facadeAzimuthDeg": 0
+      },
+      "expected": {
+        "solarAltitudeDeg": 77.3,
+        "solarAzimuthDeg": 354.3,
+        "directSunHit": true,
+        "exteriorFacadeIrradianceWm2": 365,
+        "interiorSolarGainWm2": 57,
+        "solarNoonCardinal": "N"
+      }
+    },
+    {
+      "input": {
+        "localHour": 12,
+        "season": "WINTER_SOLSTICE",
+        "facadeAzimuthDeg": 180
+      },
+      "expected": {
+        "solarAltitudeDeg": 55.7,
+        "solarAzimuthDeg": 183.4,
+        "directSunHit": true,
+        "exteriorFacadeIrradianceWm2": 636,
+        "interiorSolarGainWm2": 60,
+        "solarNoonCardinal": "S"
+      }
+    },
+    {
+      "input": {
+        "localHour": 17.25,
+        "season": "VERNAL_EQUINOX",
+        "facadeAzimuthDeg": 228
+      },
+      "expected": {
+        "solarAltitudeDeg": 11.3,
+        "solarAzimuthDeg": 267.8,
+        "directSunHit": true,
+        "exteriorFacadeIrradianceWm2": 371,
+        "interiorSolarGainWm2": 113,
+        "solarNoonCardinal": "S"
+      }
+    }
+  ]
+}

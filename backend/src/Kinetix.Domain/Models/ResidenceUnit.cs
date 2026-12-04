@@ -2,9 +2,12 @@ namespace Kinetix.Domain.Models;
 
 public enum BedroomTier
 {
+    Studio,
     OneBr,
     TwoBr,
     ThreeBr,
+    RiverfrontDuplex,
+    SkyVilla,
     Penthouse
 }
 
@@ -22,6 +25,15 @@ public enum UnitAvailabilityStatus
     Sold
 }
 
+public sealed record RoomPolygonDto(
+    string Id,
+    string NameEn,
+    string NameVi,
+    double[][] PolygonM,
+    decimal AreaSqm,
+    bool IsBalcony
+);
+
 public sealed record ResidenceUnit(
     string Id,
     string Code,
@@ -33,6 +45,7 @@ public sealed record ResidenceUnit(
     int Bedrooms,
     int Bathrooms,
     decimal AreaSqm,
+    decimal InteriorAreaSqm,
     decimal TerraceSqm,
     decimal CeilingHeightM,
     ResidenceOrientation Orientation,
@@ -44,7 +57,10 @@ public sealed record ResidenceUnit(
     long MaintenanceFeePerSqmVnd,
     bool PrivateLift,
     int ParkingSlots,
-    string HandoverQuarter
+    string HandoverQuarter,
+    double ElevationM,
+    double[] BalconyPosM,
+    IReadOnlyList<RoomPolygonDto> Rooms
 )
 {
     public long MonthlyMaintenanceFeeVnd => (long)Math.Round(AreaSqm * MaintenanceFeePerSqmVnd, MidpointRounding.AwayFromZero);

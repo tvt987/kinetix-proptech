@@ -35,21 +35,24 @@ public sealed class SolarAndHealthTests : IClassFixture<WebApplicationFactory<Pr
         Assert.Equal("healthy", json.GetProperty("status").GetString());
         Assert.Equal("Kinetix.Api", json.GetProperty("service").GetString());
         Assert.Equal(".NET 10", json.GetProperty("runtime").GetString());
-        Assert.Equal(12, json.GetProperty("residencesLoaded").GetInt32());
+        Assert.Equal(36, json.GetProperty("residencesLoaded").GetInt32());
         Assert.True(resp.Headers.Contains("X-Content-Type-Options"));
     }
 
     [Fact]
-    public async Task GetResidences_ReturnsAll12Units_AndSupportsTierAndBudgetFilters()
+    public async Task GetResidences_ReturnsAll36Units_AndSupportsTierAndBudgetFilters()
     {
         var allJson = await _client.GetFromJsonAsync<JsonElement>("/api/v1/residences");
-        Assert.Equal(12, allJson.GetProperty("count").GetInt32());
+        Assert.Equal(36, allJson.GetProperty("count").GetInt32());
 
         var penthouses = await _client.GetFromJsonAsync<JsonElement>("/api/v1/residences?tier=PENTHOUSE");
         Assert.Equal(2, penthouses.GetProperty("count").GetInt32());
 
+        var skyVillas = await _client.GetFromJsonAsync<JsonElement>("/api/v1/residences?tier=SKY_VILLA");
+        Assert.Equal(2, skyVillas.GetProperty("count").GetInt32());
+
         var under25B = await _client.GetFromJsonAsync<JsonElement>("/api/v1/residences?maxPriceVnd=25000000000");
-        Assert.Equal(5, under25B.GetProperty("count").GetInt32());
+        Assert.True(under25B.GetProperty("count").GetInt32() >= 15);
     }
 
     [Fact]

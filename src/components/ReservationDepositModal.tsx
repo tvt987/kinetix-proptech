@@ -1,358 +1,327 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { Currency, DepositHoldRecord, Language, Residence } from '../types/proptech';
-import type { CopyBundle } from '../data/translations';
+import type {
+  ActiveEscrowHold,
+  CurrencyCode,
+  ResidenceUnit36,
+} from '../types/studioContract';
+import type { Language } from '../types/proptech';
 import {
-  DEPOSIT_HOLD_TIERS,
   TECHCOMBANK_VIETQR_CONFIG,
   buildDepositTransferMemo,
   buildEmvCoVietQrPayload,
-  buildTechcombankVietQrUrl,
-  createDepositHoldRecord,
 } from '../engines/vietQrEngine';
 import { generateDeterministicQrMatrix } from '../engines/vipPassEngine';
 import { formatCurrency } from '../engines/currencyEngine';
-import { CheckIcon, CloseIcon, CopyIcon, QrCodeIcon, ShieldCheckIcon } from './Icons';
+import type { ApiConnectionMode, EscrowLockApiResponse } from '../engines/apiClient';
+import { CloseIcon, ShieldCheckIcon } from './Icons';
 
-interface ReservationDepositModalProps {
+export interface ReservationDepositModalProps {
   isOpen: boolean;
-  onClose: () => void;
-  residence: Residence;
-  linkedPassCode?: string;
-  currency: Currency;
+  unit: ResidenceUnit36;
+  activeHold?: ActiveEscrowHold;
+  apiMode: ApiConnectionMode;
+  currency: CurrencyCode;
   lang: Language;
-  copy: CopyBundle['deposit'];
-  onSaveHoldRecord: (record: DepositHoldRecord) => void;
+  onClose: () => void;
+  onSubmitEscrowLock: (params: {
+    idempotencyKey: string;
+    unitId: string;
+    buyerName: string;
+    buyerEmail: string;
+    depositAmountVnd: number;
+  }) => Promise<EscrowLockApiResponse>;
 }
+
+const DEPOSIT_TIERS = [100_000_000, 200_000_000, 500_000_000] as const;
 
 export const ReservationDepositModal: React.FC<ReservationDepositModalProps> = ({
   isOpen,
-  onClose,
-  residence,
-  linkedPassCode,
+  unit,
+  activeHold,
+  apiMode,
   currency,
   lang,
-  copy,
-  onSaveHoldRecord,
+  onClose,
+  onSubmitEscrowLock,
 }) => {
-  const defaultTierId = residence.tier === 'PENTHOUSE' ? 'crown-exclusive' : 'priority-72h';
-  const [selectedTierId, setSelectedTierId] = useState<string>(defaultTierId);
-  const [qrImgFailed, setQrImgFailed] = useState(false);
-  const [copiedField, setCopiedField] = useState<'none' | 'account' | 'memo'>('none');
-  const [savedNotice, setSavedNotice] = useState(false);
-
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedTierId(residence.tier === 'PENTHOUSE' ? 'crown-exclusive' : 'priority-72h');
-      setQrImgFailed(false);
-      setCopiedField('none');
-      setSavedNotice(false);
-    }
-  }, [isOpen, residence.id, residence.tier, linkedPassCode]);
-
-  const activeTier =
-    DEPOSIT_HOLD_TIERS.find((t) => t.id === selectedTierId) ?? DEPOSIT_HOLD_TIERS[0];
+  const isVi = lang === 'vi';
+  const [buyerName, setBuyerName] = useState('Nguyen Minh Quan');
+  const [buyerEmail, setBuyerEmail] = useState('quan.nguyen@privatewealth.vn');
+  const [depositAmountVnd, setDepositAmountVnd] = useState<number>(200_000_000);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(
+    `idem-${unit.id}-primary-001`
+  );
+  const [lastResult, setLastResult] = useState<EscrowLockApiResponse | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
 
   const transferMemo = useMemo(
-    () => buildDepositTransferMemo(residence.code, linkedPassCode),
-    [residence.code, linkedPassCode]
+    () => buildDepositTransferMemo(unit.code),
+    [unit.code]
   );
 
-  const vietQrUrl = useMemo(
-    () => buildTechcombankVietQrUrl(activeTier.amountVnd, transferMemo, 'compact2'),
-    [activeTier.amountVnd, transferMemo]
+  // 100% Local Deterministic EMVCo VietQR Payload & Inline 21x21 SVG (ZERO external CDN fetch!)
+  const emvPayload = useMemo(
+    () => buildEmvCoVietQrPayload(depositAmountVnd, transferMemo),
+    [depositAmountVnd, transferMemo]
+  );
+  const qrMatrix = useMemo(
+    () => generateDeterministicQrMatrix(emvPayload),
+    [emvPayload]
   );
 
-  const fallbackQrMatrix = useMemo(() => {
-    const emvPayload = buildEmvCoVietQrPayload(activeTier.amountVnd, transferMemo);
-    return generateDeterministicQrMatrix(emvPayload);
-  }, [activeTier.amountVnd, transferMemo]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const handleCopy = async (text: string, field: 'account' | 'memo') => {
+  const runLock = async (overrideKey?: string, overrideBuyer?: string) => {
+    setIsBusy(true);
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
-    } catch {
-      // Clipboard may be unavailable in restricted contexts; still provide visual feedback
+      const res = await onSubmitEscrowLock({
+        idempotencyKey: overrideKey ?? idempotencyKey,
+        unitId: unit.id,
+        buyerName: overrideBuyer ?? buyerName,
+        buyerEmail: overrideBuyer ? 'contender@rivalcapital.sg' : buyerEmail,
+        depositAmountVnd,
+      });
+      setLastResult(res);
+    } finally {
+      setIsBusy(false);
     }
-    setCopiedField(field);
-    window.setTimeout(() => setCopiedField('none'), 2200);
-  };
-
-  const handleSaveHold = () => {
-    const record = createDepositHoldRecord(
-      residence.id,
-      residence.code,
-      activeTier.amountVnd,
-      linkedPassCode
-    );
-    onSaveHoldRecord(record);
-    setSavedNotice(true);
   };
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center p-3 backdrop-blur-sm sm:p-6"
+      className="no-print fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: 'var(--backdrop-veil)' }}
       role="dialog"
       aria-modal="true"
-      aria-label={copy.title}
-      onClick={onClose}
+      aria-label={isVi ? 'Khóa cọc giữ chỗ 72 giờ' : '72-Hour Exclusive Escrow Lock'}
+      data-testid="escrow-modal"
     >
       <div
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden border-t-2 border-r border-b border-l shadow-2xl"
-        style={{
-          backgroundColor: 'var(--bg-secondary)',
-          borderTopColor: 'var(--cta-bg)',
-          borderRightColor: 'var(--border-subtle)',
-          borderBottomColor: 'var(--border-subtle)',
-          borderLeftColor: 'var(--border-subtle)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-sm border shadow-2xl"
+        style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border-strong)' }}
       >
         {/* Header */}
         <div
-          className="flex items-start justify-between gap-3 border-b px-5 py-4 sm:px-6"
-          style={{ borderColor: 'var(--border-subtle)' }}
+          className="flex items-center justify-between border-b px-5 py-3.5"
+          style={{ backgroundColor: 'var(--masthead-bg)', borderColor: 'var(--masthead-border)', color: 'var(--masthead-ink)' }}
         >
-          <div>
-            <div className="font-mono-tabular text-[10.5px] font-semibold tracking-[0.2em] uppercase" style={{ color: 'var(--accent)' }}>
-              {copy.eyebrow}
+          <div className="flex items-center gap-2.5">
+            <ShieldCheckIcon className="h-4 w-4 text-[#E4BD6F]" />
+            <div>
+              <div className="font-mono-tabular text-[10px] font-bold tracking-[0.16em] text-[#E4BD6F] uppercase">
+                {isVi
+                  ? `KHÓA CỌC KÝ QUỸ 72:00:00 · ${unit.code} (TẦNG ${unit.floor})`
+                  : `72:00:00 EXCLUSIVE ESCROW LOCK · ${unit.code} (FLOOR ${unit.floor})`}
+              </div>
+              <div className="font-mono-tabular text-[10px] text-[#CBD5E1]">
+                POST /api/v1/escrow/hold · Idempotency-Key · HTTP 201 / 200 / 409 · [{apiMode.toUpperCase()}]
+              </div>
             </div>
-            <h3 className="font-display mt-1 text-2xl font-semibold sm:text-3xl" style={{ color: 'var(--text-heading)' }}>
-              {copy.title}
-            </h3>
-            <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
-              <span className="font-mono-tabular font-semibold" style={{ color: 'var(--accent)' }}>
-                {residence.code} · F{residence.floor}
-              </span>{' '}
-              — {lang === 'vi' ? residence.nameVi : residence.nameEn}
-              {linkedPassCode ? ` · VIP ${linkedPassCode}` : ''}
-            </p>
           </div>
+
           <button
             type="button"
             onClick={onClose}
-            aria-label={copy.closeBtn}
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-sm border"
-            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            aria-label="Close escrow modal"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm border border-white/20 text-[#FAF8F4]"
           >
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
-          <p className="text-xs leading-relaxed sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {copy.subtitle}
-          </p>
-
-          {/* Tier Selection */}
-          <div className="mt-4">
-            <div className="mb-2 text-[10.5px] font-semibold tracking-[0.16em] uppercase" style={{ color: 'var(--text-muted)' }}>
-              {copy.selectTierLabel}
+        <div className="grid grid-cols-1 gap-5 p-5 sm:grid-cols-12">
+          {/* Left Form */}
+          <div className="space-y-3 sm:col-span-7">
+            <div className="rounded-sm border p-3" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-subtle)' }}>
+              <div className="text-xs font-bold" style={{ color: 'var(--text-heading)' }}>
+                {unit.code} — {isVi ? unit.nameVi : unit.nameEn}
+              </div>
+              <div className="font-mono-tabular mt-0.5 text-xs" style={{ color: 'var(--accent)' }}>
+                {formatCurrency(unit.priceVnd, currency, lang)} · {unit.areaSqm.toFixed(1)} m²
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {DEPOSIT_HOLD_TIERS.map((tier) => {
-                const active = tier.id === activeTier.id;
-                return (
+
+            <div>
+              <label className="font-mono-tabular block text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                {isVi ? 'Tên Nhà Đầu Tư' : 'Buyer Legal Name'}
+              </label>
+              <input
+                type="text"
+                value={buyerName}
+                onChange={(e) => setBuyerName(e.target.value)}
+                className="mt-1 w-full rounded-sm border px-2.5 py-1.5 text-xs"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+              />
+            </div>
+
+            <div>
+              <label className="font-mono-tabular block text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                {isVi ? 'Email Xác Nhận Ký Quỹ' : 'Escrow Confirmation Email'}
+              </label>
+              <input
+                type="email"
+                value={buyerEmail}
+                onChange={(e) => setBuyerEmail(e.target.value)}
+                className="mt-1 w-full rounded-sm border px-2.5 py-1.5 text-xs"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+              />
+            </div>
+
+            <div>
+              <span className="font-mono-tabular block text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                {isVi ? 'Mức Ký Quỹ Hoàn Lại' : 'Refundable Escrow Deposit'}
+              </span>
+              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                {DEPOSIT_TIERS.map((amt) => (
                   <button
-                    key={tier.id}
+                    key={amt}
                     type="button"
-                    onClick={() => {
-                      setSelectedTierId(tier.id);
-                      setQrImgFailed(false);
-                      setSavedNotice(false);
-                    }}
-                    className="cursor-pointer rounded-sm border p-3.5 text-left transition-all"
+                    onClick={() => setDepositAmountVnd(amt)}
+                    className="font-mono-tabular cursor-pointer rounded-sm border py-1.5 text-[10.5px] font-bold"
                     style={{
-                      borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                      backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-primary)',
+                      borderColor: depositAmountVnd === amt ? 'var(--accent)' : 'var(--border-subtle)',
+                      backgroundColor: depositAmountVnd === amt ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                      color: 'var(--text-heading)',
                     }}
                   >
-                    <div className="font-mono-tabular text-sm font-semibold" style={{ color: active ? 'var(--accent)' : 'var(--text-heading)' }}>
-                      {formatCurrency(tier.amountVnd, currency, lang, { compact: true })}
-                    </div>
-                    <div className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--text-heading)' }}>
-                      {lang === 'vi' ? tier.labelVi : tier.labelEn}
-                    </div>
-                    <div className="mt-1 text-[10px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                      {lang === 'vi' ? tier.holdWindowVi : tier.holdWindowEn}
-                    </div>
+                    {formatCurrency(amt, currency, lang, { compact: true })}
                   </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2-Col VietQR + Wire Instructions */}
-          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start">
-            {/* Live Techcombank VietQR Card */}
-            <div
-              className="architectural-grid flex flex-col items-center border p-4 md:col-span-5"
-              style={{
-                borderColor: 'var(--border-strong)',
-                backgroundColor: 'var(--blueprint-bg)',
-              }}
-            >
-              <div className="mb-3 flex w-full items-center justify-between gap-2">
-                <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold" style={{ color: 'var(--text-heading)' }}>
-                  <QrCodeIcon className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                  <span className="truncate">{copy.qrTitle}</span>
-                </span>
-                <span
-                  className="font-mono-tabular shrink-0 whitespace-nowrap rounded-sm border px-2 py-0.5 text-[9px] font-semibold"
-                  style={{
-                    borderColor: 'var(--status-available-border)',
-                    backgroundColor: 'var(--status-available-bg)',
-                    color: 'var(--status-available)',
-                  }}
-                >
-                  {qrImgFailed ? copy.qrFallbackBadge : copy.qrLiveBadge}
-                </span>
+                ))}
               </div>
-
-              <div className="flex w-full max-w-[240px] items-center justify-center overflow-hidden border bg-white p-2.5 shadow-sm" style={{ borderColor: 'var(--border-subtle)' }}>
-                {!qrImgFailed ? (
-                  <img
-                    src={vietQrUrl}
-                    alt={`Techcombank VietQR ${TECHCOMBANK_VIETQR_CONFIG.accountNumber} ${transferMemo}`}
-                    decoding="async"
-                    className="h-auto w-full object-contain"
-                    onError={() => setQrImgFailed(true)}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center p-2">
-                    <svg
-                      viewBox="0 0 21 21"
-                      className="h-44 w-44"
-                      shapeRendering="crispEdges"
-                      role="img"
-                      aria-label={`Fallback EMVCo VietQR ${transferMemo}`}
-                    >
-                      <rect width="21" height="21" fill="#FFFFFF" />
-                      {fallbackQrMatrix.map((row, rIdx) =>
-                        row.map((cell, cIdx) =>
-                          cell ? (
-                            <rect key={`${rIdx}-${cIdx}`} x={cIdx} y={rIdx} width={1} height={1} fill="#0F1D36" />
-                          ) : null
-                        )
-                      )}
-                    </svg>
-                    <span className="font-mono-tabular mt-1.5 text-[10px] font-semibold text-[#0F1D36]">
-                      TCB · {TECHCOMBANK_VIETQR_CONFIG.accountNumber}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <p className="mt-3 text-center text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                {copy.qrScanHint}
-              </p>
             </div>
 
-            {/* Structured Bank Transfer & Guarantee Details */}
-            <div className="flex flex-col gap-3 md:col-span-7">
-              <div
-                className="space-y-3 border p-4"
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
+            <div>
+              <label className="font-mono-tabular block text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                Idempotency-Key Header
+              </label>
+              <input
+                type="text"
+                value={idempotencyKey}
+                onChange={(e) => setIdempotencyKey(e.target.value)}
+                className="font-mono-tabular mt-1 w-full rounded-sm border px-2.5 py-1.5 text-[11px]"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+              />
+            </div>
+
+            {/* Action Triggers: Primary Lock (201), Idempotent Retry (200), Contending Buyer Race (409) */}
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isBusy}
+                data-testid="escrow-lock-submit-btn"
+                onClick={() => runLock()}
+                className="font-mono-tabular w-full cursor-pointer rounded-sm py-2.5 text-xs font-bold tracking-[0.08em] uppercase"
+                style={{ backgroundColor: 'var(--cta-bg)', color: 'var(--cta-ink)' }}
               >
-                <div className="flex items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{copy.bankLabel}</span>
-                  <span className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {TECHCOMBANK_VIETQR_CONFIG.bankName} (BIN {TECHCOMBANK_VIETQR_CONFIG.bankBin})
-                  </span>
-                </div>
+                {activeHold
+                  ? isVi ? 'Gửi Lại Idempotent Retry (HTTP 200)' : 'Replay Same Idempotency-Key (HTTP 200)'
+                  : isVi ? 'Khóa Cọc Độc Quyền 72:00:00 (HTTP 201)' : 'Acquire Exclusive 72:00:00 Lock (HTTP 201)'}
+              </button>
 
-                <div className="flex items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div>
-                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{copy.accountNoLabel}</div>
-                    <div className="font-mono-tabular text-base font-bold tracking-wider" style={{ color: 'var(--text-heading)' }}>
-                      {TECHCOMBANK_VIETQR_CONFIG.accountNumber}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(TECHCOMBANK_VIETQR_CONFIG.accountNumber, 'account')}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-sm border px-2.5 py-1.5 text-[11px] font-semibold transition-colors"
-                    style={{
-                      borderColor: 'var(--border-strong)',
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--text-heading)',
-                    }}
-                  >
-                    {copiedField === 'account' ? <CheckIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} /> : <CopyIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />}
-                    <span>{copiedField === 'account' ? copy.copiedBtn : copy.copyBtn}</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{copy.accountHolderLabel}</span>
-                  <span className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--text-heading)' }}>
-                    {TECHCOMBANK_VIETQR_CONFIG.accountName}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{copy.amountLabel}</span>
-                  <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--status-available)' }}>
-                    {formatCurrency(activeTier.amountVnd, currency, lang)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{copy.memoLabel}</div>
-                    <div className="font-mono-tabular truncate text-xs font-semibold" style={{ color: 'var(--text-heading)' }}>
-                      {transferMemo}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(transferMemo, 'memo')}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm border px-2.5 py-1.5 text-[11px] font-semibold transition-colors"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-secondary)',
-                      color: 'var(--text-heading)',
-                    }}
-                  >
-                    {copiedField === 'memo' ? <CheckIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} /> : <CopyIcon className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />}
-                    <span>{copiedField === 'memo' ? copy.copiedBtn : copy.copyBtn}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Refundable Escrow Notice */}
-              <div
-                className="border p-3.5"
+              <button
+                type="button"
+                disabled={isBusy}
+                data-testid="escrow-simulate-409-btn"
+                onClick={() =>
+                  runLock(`idem-contending-${unit.id}-${Date.now()}`, 'Rival Buyer B')
+                }
+                className="font-mono-tabular w-full cursor-pointer rounded-sm border py-2 text-[10.5px] font-bold uppercase"
                 style={{
-                  borderColor: 'var(--status-available-border)',
-                  backgroundColor: 'var(--status-available-bg)',
+                  borderColor: 'var(--status-sold-border)',
+                  backgroundColor: 'var(--status-sold-bg)',
+                  color: 'var(--status-sold)',
                 }}
               >
-                <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--status-available)' }}>
-                  <ShieldCheckIcon className="h-4 w-4 shrink-0" />
-                  <span>{copy.guaranteeTitle}</span>
+                {isVi
+                  ? 'Mô Phỏng Tranh Chấp Người Mua Thứ 2 (Kiểm Định HTTP 409 Conflict)'
+                  : 'Simulate Contending Buyer Race (Verify HTTP 409 Conflict)'}
+              </button>
+            </div>
+
+            {/* Live HTTP Response Banner */}
+            {lastResult && (
+              <div
+                className="rounded-sm border p-3 text-xs"
+                data-testid="escrow-http-status-banner"
+                style={{
+                  borderColor:
+                    lastResult.httpStatus === 201 || lastResult.httpStatus === 200
+                      ? 'var(--status-available-border)'
+                      : 'var(--status-sold-border)',
+                  backgroundColor:
+                    lastResult.httpStatus === 201 || lastResult.httpStatus === 200
+                      ? 'var(--status-available-bg)'
+                      : 'var(--status-sold-bg)',
+                  color:
+                    lastResult.httpStatus === 201 || lastResult.httpStatus === 200
+                      ? 'var(--status-available)'
+                      : 'var(--status-sold)',
+                }}
+              >
+                <div className="font-mono-tabular font-bold">
+                  HTTP {lastResult.httpStatus} · {lastResult.idempotencyStatus}
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  {copy.guaranteeBody}
+                <p className="mt-1 text-[11px]" style={{ color: 'var(--text-primary)' }}>
+                  {isVi ? lastResult.messageVi : lastResult.messageEn}
                 </p>
               </div>
+            )}
+          </div>
 
-              {/* Save Hold Receipt CTA */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleSaveHold}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-sm px-4 py-3 text-xs font-semibold tracking-wider uppercase transition-all hover:opacity-92"
-                  style={{ backgroundColor: 'var(--cta-bg)', color: 'var(--cta-ink)' }}
-                >
-                  {savedNotice ? <CheckIcon className="h-4 w-4" style={{ color: 'var(--accent)' }} /> : <QrCodeIcon className="h-4 w-4" style={{ color: 'var(--accent)' }} />}
-                  <span>{savedNotice ? copy.holdSavedLabel : copy.saveHoldBtn}</span>
-                </button>
+          {/* Right Local EMVCo VietQR Panel (100% Zero-External-CDN SVG) */}
+          <div className="flex flex-col items-center justify-between rounded-sm border p-4 sm:col-span-5" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-subtle)' }}>
+            <div className="text-center">
+              <div className="font-mono-tabular text-[10px] font-bold tracking-[0.14em] uppercase" style={{ color: 'var(--accent)' }}>
+                EMVCO VIETQR · NAPAS 247
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold" style={{ color: 'var(--text-heading)' }}>
+                Techcombank ({TECHCOMBANK_VIETQR_CONFIG.bankBin})
+              </div>
+            </div>
+
+            {/* Pure Local 21x21 Deterministic SVG QR Code */}
+            <div className="my-3 rounded-sm border bg-white p-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <svg viewBox="0 0 21 21" className="h-40 w-40" shapeRendering="crispEdges" role="img" aria-label="EMVCo VietQR Escrow Matrix">
+                <rect width="21" height="21" fill="#FFFFFF" />
+                {qrMatrix.map((row, rIdx) =>
+                  row.map((on, cIdx) =>
+                    on ? (
+                      <rect key={`${rIdx}-${cIdx}`} x={cIdx} y={rIdx} width={1} height={1} fill="#0B1628" />
+                    ) : null
+                  )
+                )}
+              </svg>
+            </div>
+
+            <div className="w-full space-y-1 border-t pt-2.5 text-[10.5px]" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex justify-between">
+                <span style={{ color: 'var(--text-muted)' }}>STK:</span>
+                <span className="font-mono-tabular font-bold" style={{ color: 'var(--text-heading)' }}>
+                  {TECHCOMBANK_VIETQR_CONFIG.accountNumber}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span style={{ color: 'var(--text-muted)' }}>{isVi ? 'Thụ Hưởng:' : 'Account:'}</span>
+                <span className="font-mono-tabular font-semibold" style={{ color: 'var(--text-heading)' }}>
+                  {TECHCOMBANK_VIETQR_CONFIG.accountName}
+                </span>
+              </div>
+              <div className="pt-1">
+                <div className="font-mono-tabular text-[9px] uppercase" style={{ color: 'var(--text-muted)' }}>
+                  {isVi ? 'Nội Dung Chuyển Khoản:' : 'Transfer Reference:'}
+                </div>
+                <div className="font-mono-tabular mt-0.5 rounded-sm bg-black/5 px-2 py-1 text-[10px] font-bold" style={{ color: 'var(--text-heading)' }}>
+                  {transferMemo}
+                </div>
               </div>
             </div>
           </div>

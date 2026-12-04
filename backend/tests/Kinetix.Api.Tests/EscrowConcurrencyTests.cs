@@ -35,7 +35,7 @@ public sealed class EscrowConcurrencyTests
         await using var factory = new WebApplicationFactory<Program>();
         var client = factory.CreateClient();
 
-        var body = new EscrowHoldRequest("knx-40p", "Nguyen Minh Quan", "quan@capital.vn", 200_000_000L);
+        var body = new EscrowHoldRequest("knx-27p", "Nguyen Minh Quan", "quan@capital.vn", 200_000_000L);
         using var response = await client.SendAsync(BuildHoldHttpRequest(null, body));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -47,19 +47,18 @@ public sealed class EscrowConcurrencyTests
         await using var factory = new WebApplicationFactory<Program>();
         var client = factory.CreateClient();
 
-        var key = "idem-knx-40p-buyer-001";
-        var body = new EscrowHoldRequest("knx-40p", "Alexander Tran", "alex@privatewealth.sg", 500_000_000L, "KNX-2026-A84F");
+        var key = "idem-knx-27p-buyer-001";
+        var body = new EscrowHoldRequest("knx-27p", "Alexander Tran", "alex@privatewealth.sg", 500_000_000L, "KNX-2026-A84F");
 
         using var firstResp = await client.SendAsync(BuildHoldHttpRequest(key, body));
         Assert.Equal(HttpStatusCode.Created, firstResp.StatusCode);
         Assert.Equal("CREATED", firstResp.Headers.GetValues("X-Idempotency-Status").Single());
         var firstReceipt = await firstResp.Content.ReadFromJsonAsync<EscrowHoldReceipt>(JsonOpts);
         Assert.NotNull(firstReceipt);
-        Assert.Equal("K-40P", firstReceipt.UnitCode);
+        Assert.Equal("K-27P", firstReceipt.UnitCode);
         Assert.Equal("970407", firstReceipt.BankBin);
         Assert.Contains("KNX-2026-A84F", firstReceipt.TransferMemo);
 
-        // Retry with exact same Idempotency-Key -> 200 OK replay with identical HoldId & CreatedAtUtc
         using var retryResp = await client.SendAsync(BuildHoldHttpRequest(key, body));
         Assert.Equal(HttpStatusCode.OK, retryResp.StatusCode);
         Assert.Equal("REPLAYED", retryResp.Headers.GetValues("X-Idempotency-Status").Single());
@@ -68,7 +67,6 @@ public sealed class EscrowConcurrencyTests
         Assert.Equal(firstReceipt.HoldId, replayReceipt.HoldId);
         Assert.Equal(firstReceipt.CreatedAtUtc, replayReceipt.CreatedAtUtc);
 
-        // Inspect hold via GET /api/v1/escrow/holds/{holdId}
         using var getResp = await client.GetAsync($"/api/v1/escrow/holds/{firstReceipt.HoldId}");
         Assert.Equal(HttpStatusCode.OK, getResp.StatusCode);
     }
@@ -80,8 +78,8 @@ public sealed class EscrowConcurrencyTests
         var client = factory.CreateClient();
 
         var key = "idem-reused-mismatch-01";
-        var first = new EscrowHoldRequest("knx-28a", "Buyer A", "a@kinetix.vn", 200_000_000L);
-        var mismatch = new EscrowHoldRequest("knx-30b", "Buyer A", "a@kinetix.vn", 200_000_000L);
+        var first = new EscrowHoldRequest("knx-18a", "Buyer A", "a@kinetix.vn", 200_000_000L);
+        var mismatch = new EscrowHoldRequest("knx-20a", "Buyer A", "a@kinetix.vn", 200_000_000L);
 
         using var r1 = await client.SendAsync(BuildHoldHttpRequest(key, first));
         Assert.Equal(HttpStatusCode.Created, r1.StatusCode);
@@ -96,8 +94,8 @@ public sealed class EscrowConcurrencyTests
         await using var factory = new WebApplicationFactory<Program>();
         var client = factory.CreateClient();
 
-        // knx-26c is permanently SOLD
-        var body = new EscrowHoldRequest("knx-26c", "Late Buyer", "late@kinetix.vn", 200_000_000L);
+        // knx-04c is permanently SOLD in the 36-unit F04–F28 catalog
+        var body = new EscrowHoldRequest("knx-04c", "Late Buyer", "late@kinetix.vn", 200_000_000L);
         using var resp = await client.SendAsync(BuildHoldHttpRequest("idem-sold-unit", body));
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
     }
@@ -119,11 +117,10 @@ public sealed class EscrowConcurrencyTests
         await using var factory = new WebApplicationFactory<Program>();
         var client = factory.CreateClient();
 
-        // Launch 10 simultaneous distinct buyers attempting to lock Crown Duplex K-42P
         var tasks = Enumerable.Range(1, 10).Select(async buyerIdx =>
         {
             var body = new EscrowHoldRequest(
-                UnitId: "knx-42p",
+                UnitId: "knx-28p",
                 BuyerName: $"VIP Buyer {buyerIdx:D2}",
                 BuyerEmail: $"buyer{buyerIdx:D2}@familyoffice.vn",
                 DepositAmountVnd: 500_000_000L
@@ -134,14 +131,10 @@ public sealed class EscrowConcurrencyTests
 
         var statuses = await Task.WhenAll(tasks);
 
-        var createdCount = statuses.Count(s => s == HttpStatusCode.Created);
-        var conflictCount = statuses.Count(s => s == HttpStatusCode.Conflict);
+        Assert.Equal(1, statuses.Count(s => s == HttpStatusCode.Created));
+        Assert.Equal(9, statuses.Count(s => s == HttpStatusCode.Conflict));
 
-        Assert.Equal(1, createdCount);
-        Assert.Equal(9, conflictCount);
-
-        // Verify GET /api/v1/residences/knx-42p now reflects Reserved status
-        var unit = await client.GetFromJsonAsync<ResidenceUnit>("/api/v1/residences/knx-42p", JsonOpts);
+        var unit = await client.GetFromJsonAsync<ResidenceUnit>("/api/v1/residences/knx-28p", JsonOpts);
         Assert.NotNull(unit);
         Assert.Equal(UnitAvailabilityStatus.Reserved, unit.Status);
     }
@@ -152,7 +145,7 @@ public sealed class EscrowConcurrencyTests
         await using var factory = new WebApplicationFactory<Program>();
         var client = factory.CreateClient();
 
-        string[] unitIds = ["knx-18a", "knx-24a", "knx-32a", "knx-36a"];
+        string[] unitIds = ["knx-04a", "knx-14sv", "knx-22a", "knx-24sv"];
         var tasks = unitIds.Select(async (unitId, idx) =>
         {
             var body = new EscrowHoldRequest(unitId, $"Investor {idx}", $"inv{idx}@capital.vn", 200_000_000L);

@@ -1,367 +1,366 @@
 import { describe, expect, it } from 'vitest';
-import { RESIDENCES } from '../../data/residences';
+import * as THREE from 'three';
 import {
-  SAIGON_TOWER_LAT_DEG,
-  SKY_TOWER_TOTAL_STORIES,
-  SKY_TOWER_UNITS,
-  applyEscrowLockTransition,
-  computeCameraPreset,
-  computeMetroTrainState,
-  computeSaigonSolarState,
-  computeStoryElevationM,
-  computeTowerTotalHeightM,
-  computeTowerTotalWorldY,
-  computeUnitSolarMetrics,
-  computeXRayFloorplateLayout,
+  DEFAULT_UNIT_36_ID,
+  RESIDENCES_36,
+  TOWER_TOTAL_STORIES,
+  computeFloorElevationM,
+  floorToWorldY,
+  getFloorFootprintScale,
+  getResidence36ById,
+} from '../../data/residences36';
+import { LANDMARK_ANCHORS, SKYLINE_OBSTACLES } from '../../data/skylineObstacles';
+import {
+  TOWER_CROWN_ROOF_Y,
+  TOWER_WORLD_DEPTH,
+  TOWER_WORLD_WIDTH,
+  computeBaSonTrafficPoses,
+  computeKinetixCameraPreset,
+  computeMetroTrainTelemetry,
+  computeRiverYachtPoses,
+  computeUnit3DBayPlacement,
   evaluateMetroViaductPoint,
-  formatSolarClock,
-  getEffectiveUnitStatus,
-  getSkyTowerUnitByCode,
-  getSkyTowerUnitByResidenceId,
-  lerpHexColor,
-  storyToWorldY,
-  type EscrowLockRegistry,
+  evaluateUnitInteriorOverlay,
+  getDefaultGoldenHourAtmosphere,
+  mapFloorplanMetersToCutawayWorld,
+  mapUnitRoomsToCutawayWorld,
+  resolveUnitEffectiveStatus,
 } from '../skyTower3dEngine';
+import {
+  SAIGON_DEFAULT_GOLDEN_HOUR,
+  SAIGON_LAT_DEG,
+  classifyDiurnalPhase,
+  evaluateSaigonAtmosphere,
+  formatDiurnalClock,
+  lerpAtmosphereHex,
+  selectPmremKeyframe,
+} from '../saigonAtmosphereEngine';
+import {
+  DisposableRegistry,
+  createArchitecturalConcretePbr,
+  createArchitecturalWoodPbr,
+  createAtmosphericSkyMaterial,
+  createBrushedMetalPbr,
+  createCausticWaterMaterial,
+  createCurtainWallMullionPbr,
+  createInteriorParallaxMaterial,
+  createItalianTravertinePbr,
+  createSectionCutawayMaterial,
+  createWaterFresnelMaterial,
+  detectRenderTier,
+  evaluateDiurnalAtmosphere,
+  updateCausticWaterUniforms,
+  updateInteriorParallaxUniforms,
+  updateSectionCutawayUniforms,
+  updateSkyUniforms,
+  updateWaterUniforms,
+} from '../../graphics';
+import {
+  createBaSonWishbonePylonGeometry,
+  createBeveledSlabGeometry,
+  createBitexcoLotusGeometries,
+  createCrownPortalArchGeometry,
+  createCutawayFurnitureKit,
+  createDistrictSkyscraperTypologies,
+  createFlutedBronzeFinGeometry,
+  createMetroInfrastructureGeometries,
+  createPerimeterBalustradeGeometry,
+  createRoyalPalmGeometries,
+  createSaigonRainTreeGeometries,
+  createSculptedRiverYachtGeometries,
+} from '../../graphics/kinetixArchGeometry';
+import { getStagingPalette, KINETIX_STAGING_PALETTES } from '../../graphics/kinetixStagingPalettes';
+import {
+  createHairlineLightBladeMaterial,
+  createOpticalGlowBillboardMaterial,
+} from '../../graphics/kinetixOpticalGlow';
 
-describe('skyTower3dEngine — 28-story Saigon Riverfront Tower manifest', () => {
-  it('defines a 28-story luxury tower with 12 selectable 3D units including signature codes', () => {
-    expect(SKY_TOWER_TOTAL_STORIES).toBe(28);
-    expect(SKY_TOWER_UNITS).toHaveLength(12);
-
-    const codes = SKY_TOWER_UNITS.map((u) => u.unitCode);
-    for (const required of ['U-08A', 'U-12B', 'U-16A', 'U-20C', 'U-24PH', 'U-28SKY']) {
-      expect(codes).toContain(required);
-    }
+describe('saigonAtmosphereEngine — continuous 05:30–22:00 Saigon diurnal physics', () => {
+  it('anchors default Golden Hour hero arrival at 17:15 (17.25h) with warm low sun & 1:1 horizon fog match', () => {
+    const golden = getDefaultGoldenHourAtmosphere('vernal');
+    expect(golden.hours).toBe(SAIGON_DEFAULT_GOLDEN_HOUR);
+    expect(golden.clockLabel).toBe('17:15');
+    expect(golden.phase).toBe('GOLDEN_HOUR');
+    expect(golden.latitudeDeg).toBeCloseTo(SAIGON_LAT_DEG, 4);
+    expect(golden.pmremKeyframe).toBe('golden');
+    expect(golden.fogColorHex).toBe(golden.skyHorizonHex);
+    expect(golden.colorTemperatureK).toBeLessThan(3000);
+    expect(golden.interiorGlowFactor).toBeGreaterThan(0.65);
+    expect(golden.goldenHourFactor).toBeGreaterThan(0.75);
+    expect(golden.sunVector.x).toBeLessThan(-0.8); // Setting West (-X)
   });
 
-  it('maps every 3D Sky-Tower unit 1-to-1 to a valid existing Residence record', () => {
-    const validIds = new Set(RESIDENCES.map((r) => r.id));
-    const mappedIds = new Set<string>();
-    for (const unit of SKY_TOWER_UNITS) {
-      expect(validIds.has(unit.residenceId)).toBe(true);
-      mappedIds.add(unit.residenceId);
-    }
-    expect(mappedIds.size).toBe(SKY_TOWER_UNITS.length);
-  });
+  it('transitions smoothly across Dawn, Noon, Golden Hour, Blue Hour, and 20:30 Night Skyline', () => {
+    const dawn = evaluateSaigonAtmosphere(6.0);
+    const noon = evaluateSaigonAtmosphere(12.5);
+    const blue = evaluateSaigonAtmosphere(18.5);
+    const night = evaluateSaigonAtmosphere(20.5);
 
-  it('computes strictly increasing architectural floor elevations and Three.js worldY across stories 1..28', () => {
-    let prevM = 0;
-    let prevY = 0;
-    for (let story = 1; story <= SKY_TOWER_TOTAL_STORIES; story += 1) {
-      const m = computeStoryElevationM(story);
-      const y = storyToWorldY(story);
-      expect(m).toBeGreaterThan(prevM);
-      expect(y).toBeGreaterThan(prevY);
-      prevM = m;
-      prevY = y;
-    }
-    expect(computeTowerTotalHeightM()).toBeGreaterThan(computeStoryElevationM(28));
-    expect(computeTowerTotalWorldY()).toBeGreaterThan(storyToWorldY(28));
-  });
-
-  it('assigns crown floors 24..28 taller slab-to-slab ceiling height than standard floors', () => {
-    const standardStep = computeStoryElevationM(12) - computeStoryElevationM(11);
-    const crownStep = computeStoryElevationM(26) - computeStoryElevationM(25);
-    expect(standardStep).toBeCloseTo(3.6, 2);
-    expect(crownStep).toBeCloseTo(4.4, 2);
-  });
-
-  it('covers all three architectural facade orientations and all three unit statuses', () => {
-    const orientations = new Set(SKY_TOWER_UNITS.map((u) => u.orientationLabel));
-    expect(orientations).toEqual(new Set(['SE River', 'SW Sunset', 'NE Landmark 81']));
-
-    const statuses = new Set(SKY_TOWER_UNITS.map((u) => u.baseStatus));
-    expect(statuses).toEqual(new Set(['Available', 'Reserved', 'Sold']));
-  });
-
-  it('assigns valid balcony sightline scores (80..100), positive prices, and realistic rental yields', () => {
-    for (const u of SKY_TOWER_UNITS) {
-      expect(u.sightlineScore).toBeGreaterThanOrEqual(80);
-      expect(u.sightlineScore).toBeLessThanOrEqual(100);
-      expect(u.priceVnd).toBeGreaterThan(10_000_000_000);
-      expect(u.priceUsd).toBeGreaterThan(400_000);
-      expect(u.rentalYieldPct).toBeGreaterThan(6.5);
-      expect(u.rentalYieldPct).toBeLessThan(9.0);
-    }
-  });
-
-  it('looks up units cleanly by unitCode and by mapped residenceId', () => {
-    const byCode = getSkyTowerUnitByCode('U-24PH');
-    expect(byCode).toBeDefined();
-    expect(byCode?.residenceId).toBe('knx-40p');
-
-    const byRes = getSkyTowerUnitByResidenceId('knx-42p');
-    expect(byRes?.unitCode).toBe('U-28SKY');
-    expect(getSkyTowerUnitByCode('U-99X')).toBeUndefined();
-  });
-
-  it('places balcony POV coordinates outside the tower perimeter and oriented outward along facade azimuth', () => {
-    for (const u of SKY_TOWER_UNITS) {
-      const radialDist = Math.hypot(u.balconyWorldPos.x, u.balconyWorldPos.z);
-      expect(radialDist).toBeGreaterThan(2.2);
-      const lookDist = Math.hypot(
-        u.balconyLookTarget.x - u.balconyWorldPos.x,
-        u.balconyLookTarget.z - u.balconyWorldPos.z
-      );
-      expect(lookDist).toBeGreaterThan(20);
-      expect(u.balconyWorldPos.y).toBeGreaterThan(u.worldY);
-    }
-  });
-});
-
-describe('skyTower3dEngine — Saigon tropical solar physics (10.78°N)', () => {
-  it('anchors latitude at 10.78°N and clamps out-of-range hours to 06:00..18:30', () => {
-    const early = computeSaigonSolarState(2.0);
-    const late = computeSaigonSolarState(23.0);
-    expect(early.latitudeDeg).toBe(SAIGON_TOWER_LAT_DEG);
-    expect(early.hour).toBe(6.0);
-    expect(early.clockLabel).toBe('06:00');
-    expect(late.hour).toBe(18.5);
-    expect(late.clockLabel).toBe('18:30');
-  });
-
-  it('produces an eastern low sun at 06:00 Dawn casting long shadows westward', () => {
-    const dawn = computeSaigonSolarState(6.0);
     expect(dawn.phase).toBe('DAWN');
-    expect(dawn.azimuthDeg).toBeGreaterThan(75);
-    expect(dawn.azimuthDeg).toBeLessThan(105);
-    expect(dawn.sunVector.x).toBeGreaterThan(0.8); // East (+X)
-    expect(dawn.shadowAngleDeg).toBeGreaterThan(255);
-    expect(dawn.shadowAngleDeg).toBeLessThan(285);
-    expect(dawn.shadowLengthFactor).toBeGreaterThan(4);
-  });
-
-  it('achieves high tropical zenith (>78° elevation) and high color temp (~5800K) at 12:30 Noon', () => {
-    const noon = computeSaigonSolarState(12.5);
+    expect(dawn.sunVector.x).toBeGreaterThan(0.8); // Rising East (+X)
     expect(noon.phase).toBe('SOLAR_NOON');
-    expect(noon.elevationDeg).toBeGreaterThan(78);
-    expect(noon.sunVector.y).toBeGreaterThan(0.97);
-    expect(noon.colorTemperatureK).toBeGreaterThanOrEqual(5600);
-    expect(noon.shadowLengthFactor).toBeLessThan(0.3);
-    expect(noon.emissiveWindowFactor).toBeLessThan(0.1);
+    expect(noon.elevationDeg).toBeGreaterThan(75);
+    expect(noon.interiorGlowFactor).toBeLessThan(0.1);
+    expect(blue.phase).toBe('BLUE_HOUR');
+    expect(night.phase).toBe('NIGHT_SKYLINE');
+    expect(night.nightFactor).toBeGreaterThan(0.9);
+    expect(night.starVisibility).toBeGreaterThan(0.85);
+    expect(night.interiorGlowFactor).toBeGreaterThanOrEqual(0.95);
+    expect(night.fogColorHex).toBe(night.skyHorizonHex);
   });
 
-  it('transitions to warm Golden Hour (~2550K) with western low sun and illuminated interiors at 17:30', () => {
-    const sunset = computeSaigonSolarState(17.5);
-    expect(sunset.phase).toBe('GOLDEN_HOUR');
-    expect(sunset.azimuthDeg).toBeGreaterThan(260);
-    expect(sunset.azimuthDeg).toBeLessThan(285);
-    expect(sunset.sunVector.x).toBeLessThan(-0.85); // West (-X)
-    expect(sunset.elevationDeg).toBeGreaterThan(5);
-    expect(sunset.elevationDeg).toBeLessThan(16);
-    expect(sunset.colorTemperatureK).toBeLessThan(2800);
-    expect(sunset.emissiveWindowFactor).toBeGreaterThan(0.7);
+  it('selects luminance-matched PMREM keyframes cleanly across 08:30, 15:15, and 18:45 midpoints', () => {
+    expect(selectPmremKeyframe(6.0)).toBe('dawn');
+    expect(selectPmremKeyframe(12.5)).toBe('noon');
+    expect(selectPmremKeyframe(17.25)).toBe('golden');
+    expect(selectPmremKeyframe(20.5)).toBe('night');
+    expect(classifyDiurnalPhase(5.75)).toBe('DAWN');
+    expect(formatDiurnalClock(17.25)).toBe('17:15');
+    expect(lerpAtmosphereHex('#000000', '#FFFFFF', 0.5)).toBe('#808080');
   });
 
-  it('keeps sunVector normalized to unit length across the entire daylight arc', () => {
-    for (const h of [6.0, 8.5, 10.25, 12.5, 15.0, 17.5, 18.5]) {
-      const s = computeSaigonSolarState(h);
-      const len = Math.hypot(s.sunVector.x, s.sunVector.y, s.sunVector.z);
-      expect(len).toBeCloseTo(1.0, 3);
-      expect(s.sunPosition.y).toBeGreaterThan(0);
-    }
-  });
+  it('varies solar declination across all 4 seasons and keeps unit-length sun & moon vectors', () => {
+    const summer = evaluateSaigonAtmosphere(12.5, 'summer');
+    const winter = evaluateSaigonAtmosphere(12.5, 'winter');
+    expect(summer.declinationDeg).toBeGreaterThan(20);
+    expect(winter.declinationDeg).toBeLessThan(-20);
 
-  it('formats decimal hours cleanly into HH:MM clock labels', () => {
-    expect(formatSolarClock(6)).toBe('06:00');
-    expect(formatSolarClock(12.5)).toBe('12:30');
-    expect(formatSolarClock(17.5)).toBe('17:30');
-    expect(formatSolarClock(18.5)).toBe('18:30');
-  });
-
-  it('interpolates hex colors deterministically across endpoints and midpoint', () => {
-    expect(lerpHexColor('#000000', '#FFFFFF', 0)).toBe('#000000');
-    expect(lerpHexColor('#000000', '#FFFFFF', 1)).toBe('#FFFFFF');
-    expect(lerpHexColor('#000000', '#FFFFFF', 0.5)).toBe('#808080');
-  });
-
-  it('computes higher morning Solar Heat Gain on SE River unit than SW Sunset unit at 09:00', () => {
-    const solar = computeSaigonSolarState(9.0);
-    const seUnit = getSkyTowerUnitByCode('U-16A')!;
-    const swUnit = getSkyTowerUnitByCode('U-24PH')!;
-
-    const seMetrics = computeUnitSolarMetrics(seUnit, solar);
-    const swMetrics = computeUnitSolarMetrics(swUnit, solar);
-
-    expect(seMetrics.directSunlight).toBe(true);
-    expect(swMetrics.directSunlight).toBe(false);
-    expect(swMetrics.balconyShadePct).toBe(100);
-    expect(seMetrics.solarHeatGainKwM2).toBeGreaterThan(swMetrics.solarHeatGainKwM2);
-  });
-
-  it('computes higher late-afternoon Solar Heat Gain on SW Sunset unit than NE Landmark 81 unit at 16:30', () => {
-    const solar = computeSaigonSolarState(16.5);
-    const swUnit = getSkyTowerUnitByCode('U-24PH')!;
-    const neUnit = getSkyTowerUnitByCode('U-20C')!;
-
-    const swMetrics = computeUnitSolarMetrics(swUnit, solar);
-    const neMetrics = computeUnitSolarMetrics(neUnit, solar);
-
-    expect(swMetrics.directSunlight).toBe(true);
-    expect(neMetrics.directSunlight).toBe(false);
-    expect(swMetrics.solarHeatGainKwM2).toBeGreaterThan(neMetrics.solarHeatGainKwM2);
-    expect(swMetrics.balconyShadePct).toBeLessThan(100);
-    expect(neMetrics.balconyShadePct).toBe(100);
-  });
-
-  it('achieves high overhang Balcony Shade % near Solar Noon even on sunlit facades', () => {
-    const noon = computeSaigonSolarState(12.25);
-    const unit = getSkyTowerUnitByCode('U-28SKY')!;
-    const metrics = computeUnitSolarMetrics(unit, noon);
-    expect(metrics.balconyShadePct).toBeGreaterThanOrEqual(85);
-    expect(metrics.solarHeatGainKwM2).toBeLessThan(0.18);
-  });
-
-  it('ensures Low-E glazing transmitted heat gain is strictly lower than exterior facade irradiance', () => {
-    const afternoon = computeSaigonSolarState(16.0);
-    for (const unit of SKY_TOWER_UNITS) {
-      const m = computeUnitSolarMetrics(unit, afternoon);
-      expect(m.solarHeatGainKwM2).toBeLessThanOrEqual(m.exteriorIrradianceKwM2);
-      expect(m.balconyShadePct).toBeGreaterThanOrEqual(0);
-      expect(m.balconyShadePct).toBeLessThanOrEqual(100);
+    for (const h of [5.5, 8.5, 12.5, 15.25, 17.25, 18.75, 20.5, 22.0]) {
+      const st = evaluateSaigonAtmosphere(h);
+      expect(Math.hypot(st.sunVector.x, st.sunVector.y, st.sunVector.z)).toBeCloseTo(1, 3);
+      expect(Math.hypot(st.moonVector.x, st.moonVector.y, st.moonVector.z)).toBeCloseTo(1, 3);
+      expect(st.fogColorHex).toBe(st.skyHorizonHex);
     }
   });
 });
 
-describe('skyTower3dEngine — Metro Line-1 viaduct kinematics', () => {
-  it('models 3 articulated train carriages aligned along the elevated viaduct at y > 3', () => {
-    const state = computeMetroTrainState(5.2);
-    expect(state.cars).toHaveLength(3);
-    for (const car of state.cars) {
-      expect(car.y).toBeGreaterThan(3.0);
-      expect(Number.isFinite(car.yawRad)).toBe(true);
+describe('skyTower3dEngine — 36-unit F04–F28 placement, overlays, cutaway & 6 camera modes', () => {
+  it('computes strictly inside-mullion interior bays and generous padded hit-boxes for all 36 units', () => {
+    expect(RESIDENCES_36).toHaveLength(36);
+    expect(TOWER_TOTAL_STORIES).toBe(28);
+    expect(TOWER_CROWN_ROOF_Y).toBeGreaterThan(floorToWorldY(28));
+
+    for (const unit of RESIDENCES_36) {
+      const p = computeUnit3DBayPlacement(unit);
+      const scale = getFloorFootprintScale(unit.floor);
+      const maxHalfW = (TOWER_WORLD_WIDTH * scale) / 2;
+      const maxHalfD = (TOWER_WORLD_DEPTH * scale) / 2;
+
+      // Interior bay sits cleanly INSIDE the facade envelope (zero exterior neon bricks!)
+      expect(Math.abs(p.bayCenter.x) + p.baySize[0] / 2).toBeLessThanOrEqual(maxHalfW + 0.05);
+      expect(Math.abs(p.bayCenter.z) + p.baySize[2] / 2).toBeLessThanOrEqual(maxHalfD + 0.05);
+      // Hit-box is strictly larger than the interior bay for effortless 3D raycast picking
+      expect(p.hitSize[0]).toBeGreaterThan(p.baySize[0]);
+      expect(p.hitSize[1]).toBeGreaterThan(p.baySize[1]);
     }
-    const spacing01 = Math.hypot(
-      state.cars[0].x - state.cars[1].x,
-      state.cars[0].z - state.cars[1].z
-    );
-    expect(spacing01).toBeGreaterThan(2.5);
-    expect(spacing01).toBeLessThan(4.0);
   });
 
-  it('reverses train travel direction and next station label across the 26-second loop', () => {
-    const outbound = computeMetroTrainState(4.0);
-    const inbound = computeMetroTrainState(17.0);
+  it('tints interior overlays cleanly for all 4 modes and flips live 72h escrow holds to Amber', () => {
+    const unit = getResidence36ById(DEFAULT_UNIT_36_ID)!;
+    const atmo = getDefaultGoldenHourAtmosphere();
 
-    expect(outbound.direction).toBe(1);
-    expect(inbound.direction).toBe(-1);
-    expect(outbound.nextStationEn).toContain('Thao Dien');
-    expect(inbound.nextStationEn).toContain('Ba Son');
+    const pure = evaluateUnitInteriorOverlay(unit, 'archviz-pure', 'AVAILABLE', true, false, true, false, atmo);
+    const avail = evaluateUnitInteriorOverlay(unit, 'availability-glow', 'AVAILABLE', false, false, true, false, atmo);
+    const yieldHeat = evaluateUnitInteriorOverlay(unit, 'yield-heat', 'AVAILABLE', false, false, true, false, atmo);
+    const solar = evaluateUnitInteriorOverlay(unit, 'solar-gain', 'AVAILABLE', false, false, true, false, atmo);
+    const dimmed = evaluateUnitInteriorOverlay(unit, 'availability-glow', 'AVAILABLE', false, false, false, false, atmo);
+    const held = evaluateUnitInteriorOverlay(unit, 'archviz-pure', 'RESERVED', false, false, true, true, atmo);
+
+    expect(avail.colorHex).toBe('#10B981');
+    expect(held.colorHex).toBe('#F59E0B');
+    expect(dimmed.emissiveIntensity).toBeLessThan(avail.emissiveIntensity);
+    expect(pure.opacity).toBeLessThan(avail.opacity);
+    expect(yieldHeat.colorHex).toMatch(/^#[0-9A-F]{6}$/);
+    expect(solar.colorHex).toMatch(/^#[0-9A-F]{6}$/);
+
+    const eff = resolveUnitEffectiveStatus(unit, {
+      [unit.id]: { holdId: 'HOLD-1', expiresAtMs: Date.now() + 72 * 3600_000, clientMask: 'TVT' },
+    });
+    expect(eff).toBe('RESERVED');
   });
 
-  it('decelerates train into BOARDING / APPROACHING_STATION speed near the riverfront station', () => {
-    // At t = 7.4s (forward), rawU ≈ 0.14 right at the Sky Station
-    const boarding = computeMetroTrainState(7.4);
-    const cruising = computeMetroTrainState(1.2);
-    expect(boarding.speedKmh).toBeLessThan(cruising.speedKmh);
-    expect(['BOARDING', 'APPROACHING_STATION']).toContain(boarding.stationState);
-    expect(cruising.stationState).toBe('CRUISING');
+  it('solves all 6 camera presets and aims Balcony POV directly at clicked Landmarks', () => {
+    const unit = getResidence36ById('knx-24sv')!;
+    const modes = ['aerial', 'riverfront', 'balcony-pov', 'cutaway', 'metro-corridor', 'night-skyline'] as const;
+    for (const mode of modes) {
+      const cam = computeKinetixCameraPreset(mode, unit, 0.44, 0.27, 38.5, unit.floor, null);
+      expect(Number.isFinite(cam.position.x)).toBe(true);
+      expect(Number.isFinite(cam.position.y)).toBe(true);
+      expect(Number.isFinite(cam.position.z)).toBe(true);
+      expect(cam.fov).toBeGreaterThanOrEqual(38);
+      expect(cam.fov).toBeLessThanOrEqual(60);
+    }
+
+    const povToBitexco = computeKinetixCameraPreset('balcony-pov', unit, 0, 0, 38, null, 'BITEXCO');
+    expect(povToBitexco.target).toEqual(LANDMARK_ANCHORS.BITEXCO.worldTarget);
+    expect(povToBitexco.position).toEqual(unit.balconyWorldPos);
   });
 
-  it('evaluates smooth continuous viaduct guideway points across u in [-1, 1]', () => {
-    const pLeft = evaluateMetroViaductPoint(-1);
-    const pMid = evaluateMetroViaductPoint(0);
-    const pRight = evaluateMetroViaductPoint(1);
-    expect(pLeft.x).toBeLessThan(pMid.x);
-    expect(pMid.x).toBeLessThan(pRight.x);
-    expect(pLeft.y).toBe(pRight.y);
-  });
-});
+  it('maps exact room polygons and 2D CAD measurement pins into 3D cutaway world space', () => {
+    const unit = getResidence36ById('knx-28p')!;
+    const worldRooms = mapUnitRoomsToCutawayWorld(unit);
+    expect(worldRooms).toHaveLength(unit.rooms.length);
+    for (const r of worldRooms) {
+      expect(r.polygonXZ.length).toBeGreaterThanOrEqual(4);
+      expect(r.widthWorld).toBeGreaterThan(0);
+      expect(r.depthWorld).toBeGreaterThan(0);
+    }
 
-describe('skyTower3dEngine — X-Ray floorplate & camera presets', () => {
-  it('builds X-Ray floorplate geometry with structural core, dual elevator shafts, 8 columns, and 4 glowing rooms', () => {
-    const unit = getSkyTowerUnitByCode('U-24PH')!;
-    const layout = computeXRayFloorplateLayout(unit);
-
-    expect(layout.unitCode).toBe('U-24PH');
-    expect(layout.story).toBe(24);
-    expect(layout.structuralCore.elevatorShafts).toHaveLength(2);
-    expect(layout.perimeterColumns).toHaveLength(8);
-    expect(layout.rooms).toHaveLength(4);
-    expect(layout.rooms.find((r) => r.id === 'salon')?.areaSqm).toBe(78);
+    const pinPt = mapFloorplanMetersToCutawayWorld(unit, [4.0, 5.0], 28);
+    expect(pinPt.y).toBeGreaterThan(floorToWorldY(28));
+    expect(Math.abs(pinPt.x)).toBeLessThan(TOWER_WORLD_WIDTH);
+    expect(Math.abs(pinPt.z)).toBeLessThan(TOWER_WORLD_DEPTH);
+    expect(computeFloorElevationM(28)).toBeGreaterThan(computeFloorElevationM(14));
   });
 
-  it('tapers X-Ray floorplate footprint at crown floors >= 24 compared to lower floors', () => {
-    const lower = computeXRayFloorplateLayout(getSkyTowerUnitByCode('U-08A')!);
-    const crown = computeXRayFloorplateLayout(getSkyTowerUnitByCode('U-28SKY')!);
-    expect(crown.slabWidth).toBeLessThan(lower.slabWidth);
-    expect(crown.slabDepth).toBeLessThan(lower.slabDepth);
-  });
+  it('animates Metro Line-1 3-car train, 3 Saigon River yachts with wake headings, and Ba Son traffic', () => {
+    const metro = computeMetroTrainTelemetry(6.5);
+    expect(metro.cars).toHaveLength(3);
+    expect(evaluateMetroViaductPoint(-1).x).toBeLessThan(evaluateMetroViaductPoint(1).x);
 
-  it('solves distinct camera presets for ORBIT, BALCONY_POV, and XRAY modes', () => {
-    const unit = getSkyTowerUnitByCode('U-24PH')!;
-    const orbit = computeCameraPreset('ORBIT', unit, 0.55, 0.32, 29);
-    const pov = computeCameraPreset('BALCONY_POV', unit, 0.55, 0.32, 29);
-    const xray = computeCameraPreset('XRAY', unit, 0.55, 0.32, 29);
+    const yachts = computeRiverYachtPoses(12.0);
+    expect(yachts).toHaveLength(3);
+    for (const y of yachts) {
+      expect(y.wakeStrength).toBeGreaterThan(0.5);
+      expect(Number.isFinite(y.wakeHeadingRad)).toBe(true);
+    }
 
-    expect(pov.position).toEqual(unit.balconyWorldPos);
-    expect(pov.target).toEqual(unit.balconyLookTarget);
-    expect(pov.fov).toBeGreaterThan(orbit.fov);
-    // X-Ray zooms closer to the selected floor slab than full-tower Orbit
-    const orbitDist = Math.hypot(orbit.position.x - orbit.target.x, orbit.position.z - orbit.target.z);
-    const xrayDist = Math.hypot(xray.position.x - xray.target.x, xray.position.z - xray.target.z);
-    expect(xrayDist).toBeLessThan(orbitDist);
-  });
-
-  it('tracks selected unit height smoothly in ORBIT mode so higher floors raise the camera focus', () => {
-    const lowUnit = getSkyTowerUnitByCode('U-08A')!;
-    const highUnit = getSkyTowerUnitByCode('U-28SKY')!;
-    const lowCam = computeCameraPreset('ORBIT', lowUnit, 0.5, 0.3, 28);
-    const highCam = computeCameraPreset('ORBIT', highUnit, 0.5, 0.3, 28);
-    expect(highCam.target.y).toBeGreaterThan(lowCam.target.y);
-    expect(highCam.position.y).toBeGreaterThan(lowCam.position.y);
+    const traffic = computeBaSonTrafficPoses(5.0, LANDMARK_ANCHORS.BASON.worldTarget, 0.42, 12);
+    expect(traffic).toHaveLength(12);
+    expect(traffic.filter((t) => t.isTaillight).length).toBe(6);
+    expect(SKYLINE_OBSTACLES.length).toBeGreaterThanOrEqual(20);
   });
 });
 
-describe('skyTower3dEngine — Idempotent 409 Escrow lock state machine', () => {
-  it('transitions an Available unit to Reserved with 201 LOCKED_CREATED on first lock', () => {
-    const reg: EscrowLockRegistry = {};
-    const res = applyEscrowLockTransition(reg, 'U-24PH', 'buyer-alpha-key', '2026-11-28T09:00:00Z');
+describe('Procedural ArchViz Geometries, Custom GLSL Shaders, PBR Foundry & Disposal', () => {
+  it('builds high-detail non-primitive ArchViz geometries exceeding 15,000 combined triangles & disposes cleanly', () => {
+    const registry = new DisposableRegistry();
+    const slab = registry.track(createBeveledSlabGeometry(5.6, 4.4, 0.14, 0.72));
+    const bal = registry.track(createPerimeterBalustradeGeometry(5.8, 4.6, 0.24, 0.7));
+    const fin = registry.track(createFlutedBronzeFinGeometry(0.11, 6.0, 0.16));
+    const arch = registry.track(createCrownPortalArchGeometry(4.85, 2.15, 0.34, 0.44));
+    const palm = createRoyalPalmGeometries();
+    const rain = createSaigonRainTreeGeometries();
+    const yacht = createSculptedRiverYachtGeometries();
+    const bason = registry.track(createBaSonWishbonePylonGeometry());
+    const bitexco = createBitexcoLotusGeometries(20.0);
+    const metro = createMetroInfrastructureGeometries([
+      new THREE.Vector3(-40, 3.35, 14),
+      new THREE.Vector3(0, 3.35, 10.6),
+      new THREE.Vector3(40, 3.35, 7),
+    ]);
+    const skyTypes = createDistrictSkyscraperTypologies();
+    const furniture = createCutawayFurnitureKit();
 
-    expect(res.httpStatus).toBe(201);
-    expect(res.outcome).toBe('LOCKED_CREATED');
-    expect(res.effectiveStatus).toBe('Reserved');
-    expect(res.holdToken).toMatch(/^ESC-409-U24PH-/);
-    expect(getEffectiveUnitStatus(getSkyTowerUnitByCode('U-24PH')!, res.nextRegistry)).toBe('Reserved');
+    registry.trackMany([
+      palm.trunkGeo,
+      palm.frondsGeo,
+      rain.trunkGeo,
+      rain.canopyGeo,
+      yacht.hullGeo,
+      yacht.deckGeo,
+      yacht.cabinGlassGeo,
+      yacht.cabinRoofGeo,
+      bitexco.bodyGeo,
+      bitexco.helipadGeo,
+      bitexco.trussGeo,
+      metro.viaductGirderGeo,
+      metro.yPierGeo,
+      metro.stationCanopyRibsGeo,
+      metro.stationGlassVaultGeo,
+      metro.trainBodyGeo,
+      metro.trainNoseBodyGeo,
+      ...skyTypes,
+      furniture.sofaGeo,
+      furniture.bedGeo,
+      furniture.islandGeo,
+      furniture.diningGeo,
+      furniture.loungeChairGeo,
+    ]);
+
+    const triCount = (g: THREE.BufferGeometry) => {
+      const idx = g.getIndex();
+      return idx ? idx.count / 3 : g.getAttribute('position').count / 3;
+    };
+
+    // Instanced scene budget: 28 palms + 24 rain trees + 26 slabs + 47 towers + landmarks + metro
+    const instancedSceneTris =
+      triCount(slab) * 26 +
+      triCount(bal) * 25 +
+      triCount(fin) * 30 +
+      triCount(arch) +
+      (triCount(palm.trunkGeo) + triCount(palm.frondsGeo)) * 28 +
+      (triCount(rain.trunkGeo) + triCount(rain.canopyGeo)) * 24 +
+      triCount(bason) +
+      triCount(bitexco.bodyGeo) +
+      triCount(metro.viaductGirderGeo) +
+      triCount(skyTypes[0]) * 12 +
+      triCount(skyTypes[1]) * 12 +
+      triCount(skyTypes[2]) * 12 +
+      triCount(skyTypes[3]) * 11;
+
+    expect(instancedSceneTris).toBeGreaterThan(25_000);
+    expect(registry.count).toBeGreaterThan(25);
+
+    registry.disposeAll();
+    expect(registry.count).toBe(0);
   });
 
-  it('returns 200 IDEMPOTENT_REPLAY with identical holdToken when retried with the same Idempotency-Key', () => {
-    const first = applyEscrowLockTransition({}, 'U-16A', 'idem-same-123', '2026-11-28T09:00:00Z');
-    const replay = applyEscrowLockTransition(first.nextRegistry, 'U-16A', 'idem-same-123', '2026-11-28T09:01:00Z');
+  it('initializes all 6 custom GLSL shaders + 6 procedural PBR stacks (22+ textures) & updates uniforms cleanly', () => {
+    const registry = new DisposableRegistry();
+    const atmo = evaluateDiurnalAtmosphere(17.25, 'vernal');
 
-    expect(replay.httpStatus).toBe(200);
-    expect(replay.outcome).toBe('IDEMPOTENT_REPLAY');
-    expect(replay.holdToken).toBe(first.holdToken);
-    expect(replay.effectiveStatus).toBe('Reserved');
-  });
+    const water = registry.track(createWaterFresnelMaterial({ shorelineZ: 7.4 }));
+    const sky = registry.track(createAtmosphericSkyMaterial(0.58));
+    const parallax = registry.track(createInteriorParallaxMaterial({ gridCols: 6, gridRows: 10 }));
+    const cutaway = registry.track(createSectionCutawayMaterial({ cutEnabled: true, cutHeight: 12 }));
+    const caustic = registry.track(createCausticWaterMaterial());
+    const glowHalo = registry.track(createOpticalGlowBillboardMaterial());
+    const blade = registry.track(createHairlineLightBladeMaterial('#F7D27B'));
 
-  it('returns 409 CONFLICT_LOCKED when a contending buyer attempts to lock an already-held unit', () => {
-    const first = applyEscrowLockTransition({}, 'U-28SKY', 'buyer-1', '2026-11-28T09:00:00Z');
-    const conflict = applyEscrowLockTransition(first.nextRegistry, 'U-28SKY', 'buyer-2', '2026-11-28T09:00:02Z');
+    updateWaterUniforms(water, atmo, 1.5, [[10, 18, 0.2, 0.9]]);
+    updateSkyUniforms(sky, atmo, 1.5);
+    updateInteriorParallaxUniforms(parallax, atmo);
+    updateSectionCutawayUniforms(cutaway, 14.2, true);
+    updateCausticWaterUniforms(caustic, atmo, 1.5);
 
-    expect(conflict.httpStatus).toBe(409);
-    expect(conflict.outcome).toBe('CONFLICT_LOCKED');
-    expect(conflict.holdToken).toBe(first.holdToken);
-    expect(conflict.nextRegistry['U-28SKY'].idempotencyKey).toBe('buyer-1');
-  });
+    expect(water.userData.tvtCustomShader).toBe('WaterFresnelGLSL');
+    expect(sky.userData.tvtCustomShader).toBe('AtmosphericSkyGLSL');
+    expect(parallax.userData.tvtCustomShader).toBe('InteriorParallaxGLSL');
+    expect(parallax.uniforms.uClipY.value).toBe(1000.0);
+    expect(cutaway.userData.tvtCustomShader).toBe('SectionCutawayGLSL');
+    expect(caustic.userData.tvtCustomShader).toBe('CausticWaterGLSL');
+    expect(glowHalo.uniforms.uGlobalIntensity.value).toBe(1.0);
+    expect(blade.uniforms.uOpacity.value).toBeCloseTo(0.92, 2);
 
-  it('returns 409 CONFLICT_SOLD for Sold units and 409 CONFLICT_LOCKED for pre-Reserved units', () => {
-    const soldRes = applyEscrowLockTransition({}, 'U-22A', 'buyer-3', '2026-11-28T09:00:00Z');
-    expect(soldRes.httpStatus).toBe(409);
-    expect(soldRes.outcome).toBe('CONFLICT_SOLD');
-    expect(soldRes.effectiveStatus).toBe('Sold');
+    // Procedural PBR Foundry at 128px validates all 6 stacks (map + normal + rough + metal + emissive)
+    const trav = createItalianTravertinePbr({ size: 128, registry });
+    const bron = createBrushedMetalPbr({ size: 128, preset: 'fluted-bronze', registry });
+    const obsi = createBrushedMetalPbr({ size: 128, preset: 'anodized-obsidian', registry });
+    const conc = createArchitecturalConcretePbr({ size: 128, registry });
+    const oak = createArchitecturalWoodPbr({ size: 128, preset: 'smoked-oak', registry });
+    const curt = createCurtainWallMullionPbr({ size: 128, includeEmissive: true, registry });
 
-    const preReservedRes = applyEscrowLockTransition({}, 'U-12B', 'buyer-4', '2026-11-28T09:00:00Z');
-    expect(preReservedRes.httpStatus).toBe(409);
-    expect(preReservedRes.outcome).toBe('CONFLICT_LOCKED');
-    expect(preReservedRes.effectiveStatus).toBe('Reserved');
-  });
+    expect(trav.normalMap).toBeInstanceOf(THREE.DataTexture);
+    expect(bron.metalnessMap).toBeInstanceOf(THREE.DataTexture);
+    expect(obsi.roughnessMap).toBeInstanceOf(THREE.DataTexture);
+    expect(conc.map).toBeInstanceOf(THREE.DataTexture);
+    expect(oak.normalMap).toBeInstanceOf(THREE.DataTexture);
+    expect(curt.emissiveMap).toBeInstanceOf(THREE.DataTexture);
+    expect(registry.textureCount).toBeGreaterThanOrEqual(20);
 
-  it('returns 404 NOT_FOUND for unknown unit codes without mutating registry', () => {
-    const initial: EscrowLockRegistry = {};
-    const res = applyEscrowLockTransition(initial, 'U-999Z', 'buyer-x', '2026-11-28T09:00:00Z');
-    expect(res.httpStatus).toBe(404);
-    expect(res.outcome).toBe('NOT_FOUND');
-    expect(res.nextRegistry).toBe(initial);
-  });
+    // Staging palettes & Dual-Tier GPU/SwiftShader command-buffer pacing profile
+    expect(Object.keys(KINETIX_STAGING_PALETTES)).toHaveLength(4);
+    expect(getStagingPalette('japandi').id).toBe('japandi');
+    expect(getStagingPalette('unknown-fallback').id).toBe('quiet-luxury');
+    const swiftProfile = detectRenderTier(null);
+    expect(swiftProfile.tier).toBe('balanced-swiftshader');
+    expect(swiftProfile.minFrameIntervalMs).toBeGreaterThanOrEqual(110);
+    expect(swiftProfile.maxDpr).toBeLessThanOrEqual(0.85);
+    expect(swiftProfile.enableBloom).toBe(false);
+
+    registry.disposeAll();
+    expect(registry.textureCount).toBe(0);
+    expect(registry.count).toBe(0);
+  }, 15_000);
 });
