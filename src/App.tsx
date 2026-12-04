@@ -26,8 +26,20 @@ import {
 } from './engines/vaultStorageEngine';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
-import { ResidenceExplorer } from './components/ResidenceExplorer';
 import { Footer } from './components/Footer';
+import {
+  StudioShortcutLegend,
+  type StudioShortcutItem,
+} from './components/StudioShortcutLegend';
+import {
+  dispatchWave9StageControl,
+  extractShortcutEventLike,
+  resolveStudioShortcut,
+} from './engines/wave9Studio';
+
+const ResidenceExplorer = lazy(() =>
+  import('./components/ResidenceExplorer').then((m) => ({ default: m.ResidenceExplorer }))
+);
 
 const SolarDaylightLab = lazy(() =>
   import('./components/SolarDaylightLab').then((m) => ({ default: m.SolarDaylightLab }))
@@ -86,10 +98,26 @@ const SectionSkeleton: React.FC = () => (
   </div>
 );
 
+const KINETIX_SECTION_IDS = [
+  'top',
+  'tower-explorer',
+  'solar-lab',
+  'mortgage-simulator',
+] as const;
+
+const KINETIX_SHORTCUT_ITEMS: readonly StudioShortcutItem[] = [
+  { keys: '1-4', labelEn: 'Jump Core Sections', labelVi: 'Chuyển nhanh phân khu' },
+  { keys: 'Space', labelEn: 'Play / Pause 3D Tower', labelVi: 'Chạy / Tạm dừng Tháp 3D' },
+  { keys: 'R', labelEn: 'Reset 3D Camera', labelVi: 'Đặt lại góc nhìn 3D' },
+  { keys: 'L', labelEn: 'Toggle EN / VI', labelVi: 'Đổi ngôn ngữ EN / VI' },
+  { keys: '?', labelEn: 'Shortcut Legend', labelVi: 'Bảng phím tắt' },
+];
+
 export const App: React.FC = () => {
   const [lang, setLang] = useState<Language>('vi');
   const [currency, setCurrency] = useState<Currency>('VND');
   const [theme, setTheme] = useState<ThemeMode>('light');
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   const [selectedResidence, setSelectedResidence] = useState<Residence>(INITIAL_RESIDENCE);
   const [compareIds, setCompareIds] = useState<string[]>(['knx-28a', 'knx-40p']);
@@ -132,6 +160,49 @@ export const App: React.FC = () => {
       root.classList.remove('light');
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      // Preserve focused 3D stage's own 1/2/3 camera preset shortcuts
+      if (
+        target?.closest?.('[data-testid="saigon-sky-tower-3d-stage"]') &&
+        ['1', '2', '3'].includes(e.key)
+      ) {
+        return;
+      }
+      const action = resolveStudioShortcut(
+        extractShortcutEventLike(e),
+        KINETIX_SECTION_IDS.length,
+        shortcutHelpOpen
+      );
+      if (!action) return;
+      if (action.type === 'toggle-pause') {
+        e.preventDefault();
+        dispatchWave9StageControl('toggle-pause');
+      } else if (action.type === 'reset-camera') {
+        dispatchWave9StageControl('reset-camera');
+      } else if (action.type === 'toggle-lang') {
+        setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
+      } else if (action.type === 'toggle-help') {
+        e.preventDefault();
+        setShortcutHelpOpen((prev) => !prev);
+      } else if (action.type === 'close-help') {
+        setShortcutHelpOpen(false);
+      } else if (action.type === 'section') {
+        const targetId = KINETIX_SECTION_IDS[action.index - 1];
+        if (targetId) {
+          document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutHelpOpen]);
 
   // Persist Shortlist, VIP Passes & Deposit Holds to localStorage
   useEffect(() => {
@@ -268,22 +339,24 @@ export const App: React.FC = () => {
           theme={theme}
         />
 
-        <ResidenceExplorer
-          residences={RESIDENCES}
-          selectedResidence={selectedResidence}
-          onSelectResidence={setSelectedResidence}
-          compareIds={compareIds}
-          onToggleCompare={handleToggleCompare}
-          shortlistIds={shortlistIds}
-          onToggleShortlist={handleToggleShortlist}
-          onBookViewing={handleBookViewing}
-          onOpenDeposit={(unit) => handleOpenDeposit(unit)}
-          onSimulateResidence={handleSimulateResidence}
-          onPrintDossier={handlePrintDossier}
-          currency={currency}
-          lang={lang}
-          copy={copy.explorer}
-        />
+        <Suspense fallback={<SectionSkeleton />}>
+          <ResidenceExplorer
+            residences={RESIDENCES}
+            selectedResidence={selectedResidence}
+            onSelectResidence={setSelectedResidence}
+            compareIds={compareIds}
+            onToggleCompare={handleToggleCompare}
+            shortlistIds={shortlistIds}
+            onToggleShortlist={handleToggleShortlist}
+            onBookViewing={handleBookViewing}
+            onOpenDeposit={(unit) => handleOpenDeposit(unit)}
+            onSimulateResidence={handleSimulateResidence}
+            onPrintDossier={handlePrintDossier}
+            currency={currency}
+            lang={lang}
+            copy={copy.explorer}
+          />
+        </Suspense>
 
         <Suspense fallback={<SectionSkeleton />}>
           <SolarDaylightLab
@@ -340,6 +413,14 @@ export const App: React.FC = () => {
       </main>
 
       <Footer copy={copy.footer} />
+
+      <StudioShortcutLegend
+        lang={lang}
+        open={shortcutHelpOpen}
+        onToggle={() => setShortcutHelpOpen((prev) => !prev)}
+        onClose={() => setShortcutHelpOpen(false)}
+        items={KINETIX_SHORTCUT_ITEMS}
+      />
 
       {(compareResidences.length > 0 || isCompareOpen) && (
         <Suspense fallback={null}>

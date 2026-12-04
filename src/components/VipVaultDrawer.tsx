@@ -269,6 +269,7 @@ export const VipVaultDrawer: React.FC<VipVaultDrawerProps> = ({
                         <img
                           src={unit.heroImage}
                           alt={lang === 'vi' ? unit.nameVi : unit.nameEn}
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">

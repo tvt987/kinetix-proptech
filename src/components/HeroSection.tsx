@@ -238,6 +238,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 width={600}
                 height={338}
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -262,6 +263,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 width={600}
                 height={338}
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -286,6 +288,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 width={600}
                 height={338}
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>

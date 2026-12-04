@@ -219,6 +219,7 @@ export const ReservationDepositModal: React.FC<ReservationDepositModalProps> = (
                   <img
                     src={vietQrUrl}
                     alt={`Techcombank VietQR ${TECHCOMBANK_VIETQR_CONFIG.accountNumber} ${transferMemo}`}
+                    decoding="async"
                     className="h-auto w-full object-contain"
                     onError={() => setQrImgFailed(true)}
                   />

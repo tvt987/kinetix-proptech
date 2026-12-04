@@ -502,6 +502,7 @@ export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = ({
                       <img
                         src={activePhoto.src}
                         alt={lang === 'vi' ? activePhoto.captionVi : activePhoto.captionEn}
+                        decoding="async"
                         className="h-full w-full object-cover transition-all duration-300"
                       />
                     </div>
@@ -544,6 +545,7 @@ export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = ({
                             <img
                               src={img.src}
                               alt={lang === 'vi' ? img.tagVi : img.tagEn}
+                              decoding="async"
                               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
                           </div>
@@ -824,6 +826,7 @@ export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = ({
                         <img
                           src={unit.heroImage}
                           alt={lang === 'vi' ? unit.nameVi : unit.nameEn}
+                          decoding="async"
                           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
 

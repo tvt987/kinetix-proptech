@@ -126,18 +126,40 @@ html.dark {
 
 html {
   scroll-behavior: smooth;
+  overscroll-behavior: contain;
   background-color: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-sans);
   overflow-x: clip;
+  --ease-silky: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body {
   margin: 0;
+  overscroll-behavior: contain;
   background-color: var(--bg-primary);
   color: var(--text-primary);
   overflow-x: clip;
-  transition: background-color 0.25s ease, color 0.25s ease;
+  transition: background-color 260ms cubic-bezier(0.22, 1, 0.36, 1), color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+main > section:not(:first-of-type) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 .font-display {

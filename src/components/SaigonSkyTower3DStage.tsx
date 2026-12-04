@@ -26,6 +26,13 @@ import {
   type SkyTowerUnit,
   type SkyTowerUnitStatus,
 } from '../engines/skyTower3dEngine';
+import {
+  createFpsTelemetryMeter,
+  getReducedMotionScale,
+  shouldRunAnimationLoop,
+  WAVE9_STAGE_CONTROL_EVENT,
+  type Wave9StageControlDetail,
+} from '../engines/wave9Studio';
 
 export interface SaigonSkyTower3DStageProps {
   residences: Residence[];
@@ -193,10 +200,17 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
   const [escrowRegistry, setEscrowRegistry] = useState<EscrowLockRegistry>({});
   const [lastLockResult, setLastLockResult] = useState<EscrowLockTransitionResult | null>(null);
   const [lockAttemptCount, setLockAttemptCount] = useState<number>(0);
+  const [isSimPaused, setIsSimPaused] = useState<boolean>(false);
   const [metroHudInfo, setMetroHudInfo] = useState<{ speedKmh: number; station: string }>({
     speedKmh: 72,
     station: 'Thao Dien · An Phu',
   });
+  const langRef = useRef<Language>(lang);
+  const isSimPausedRef = useRef<boolean>(false);
+  const reducedMotionRef = useRef<boolean>(false);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const fpsDotRef = useRef<HTMLSpanElement | null>(null);
+  const syncLoopStateRef = useRef<(() => void) | null>(null);
 
   // Sync downward when user clicks a different unit in the lower 2D explorer
   useEffect(() => {
@@ -275,6 +289,15 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     stateRef.current.escrowRegistry = escrowRegistry;
   }, [escrowRegistry]);
 
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    isSimPausedRef.current = isSimPaused;
+    syncLoopStateRef.current?.();
+  }, [isSimPaused]);
+
   const handleSelectUnitByCode = useCallback(
     (unitCode: string) => {
       const unit = getSkyTowerUnitByCode(unitCode);
@@ -325,7 +348,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
 
   // Diurnal sun playback ticker
   useEffect(() => {
-    if (!isSunPlaying) return;
+    if (!isSunPlaying || isSimPaused) return;
     const id = window.setInterval(() => {
       setSolarHour((prev) => {
         const next = prev + 0.1;
@@ -333,7 +356,21 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       });
     }, 90);
     return () => window.clearInterval(id);
-  }, [isSunPlaying]);
+  }, [isSunPlaying, isSimPaused]);
+
+  useEffect(() => {
+    const onStudioControl = (event: Event) => {
+      const detail = (event as CustomEvent<Wave9StageControlDetail>).detail;
+      if (!detail) return;
+      if (detail.action === 'toggle-pause') {
+        setIsSimPaused((prev) => !prev);
+      } else if (detail.action === 'reset-camera') {
+        handleResetView();
+      }
+    };
+    window.addEventListener(WAVE9_STAGE_CONTROL_EVENT, onStudioControl);
+    return () => window.removeEventListener(WAVE9_STAGE_CONTROL_EVENT, onStudioControl);
+  }, [handleResetView]);
 
   // Keyboard shortcuts when stage is focused
   const handleStageKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1395,19 +1432,121 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     resizeObserver.observe(container);
 
     // =========================================================================
-    // 12. 60FPS REAL-TIME ANIMATION LOOP
+    // 12. 60FPS / 120HZ LIFECYCLE-GATED REAL-TIME ANIMATION LOOP
     // =========================================================================
-    const startMs = performance.now();
     let rafId = 0;
+    let lastTimeMs = performance.now();
+    let elapsedSec = 0;
     let lastHudSyncMs = 0;
     let lastAppliedSolarHour = -1;
+    let isTabVisible = !document.hidden;
+    let isInViewport = true;
+    const fpsMeter = createFpsTelemetryMeter(500);
+    fpsMeter.reset(lastTimeMs);
+
+    const reducedMotionQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    reducedMotionRef.current = Boolean(reducedMotionQuery?.matches);
+    const onReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    reducedMotionQuery?.addEventListener('change', onReducedMotionChange);
+
     const targetCamPos = new THREE.Vector3();
     const targetLookVec = new THREE.Vector3();
 
-    const animate = (nowMs: number) => {
+    const pauseLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fpsTextRef.current) {
+        fpsTextRef.current.textContent = fpsMeter.formatPaused(langRef.current);
+      }
+      if (fpsDotRef.current) {
+        fpsDotRef.current.style.backgroundColor = '#F59E0B';
+      }
+    };
+
+    const resumeLoop = () => {
+      if (
+        rafId !== 0 ||
+        !shouldRunAnimationLoop({
+          tabVisible: isTabVisible,
+          inViewport: isInViewport,
+          userPaused: isSimPausedRef.current,
+        })
+      ) {
+        return;
+      }
+      lastTimeMs = performance.now();
+      fpsMeter.reset(lastTimeMs);
+      if (fpsDotRef.current) {
+        fpsDotRef.current.style.backgroundColor = '#10B981';
+      }
       rafId = window.requestAnimationFrame(animate);
-      const elapsedSec = (nowMs - startMs) * 0.001;
+    };
+
+    const syncLoopState = () => {
+      if (
+        shouldRunAnimationLoop({
+          tabVisible: isTabVisible,
+          inViewport: isInViewport,
+          userPaused: isSimPausedRef.current,
+        })
+      ) {
+        resumeLoop();
+      } else {
+        pauseLoop();
+      }
+    };
+    syncLoopStateRef.current = syncLoopState;
+
+    const onVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      syncLoopState();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isInViewport = entry.isIntersecting;
+              syncLoopState();
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    intersectionObserver?.observe(container);
+
+    const animate = (nowMs: number) => {
+      if (
+        !shouldRunAnimationLoop({
+          tabVisible: isTabVisible,
+          inViewport: isInViewport,
+          userPaused: isSimPausedRef.current,
+        })
+      ) {
+        rafId = 0;
+        return;
+      }
+      rafId = window.requestAnimationFrame(animate);
+      const dt = Math.min((nowMs - lastTimeMs) / 1000, 0.05);
+      const safeDt = Math.max(0.001, dt);
+      lastTimeMs = nowMs;
+      const motionScale = getReducedMotionScale(reducedMotionRef.current);
+      elapsedSec += safeDt * motionScale;
       const st = stateRef.current;
+
+      const fpsSample = fpsMeter.sample(nowMs);
+      if (fpsSample && fpsTextRef.current) {
+        fpsTextRef.current.textContent = fpsSample.label;
+      }
 
       // 1) Update Sun-Path shadows, lighting, sky dome & golden-hour interior window glow
       if (Math.abs(st.solarHour - lastAppliedSolarHour) > 0.001) {
@@ -1455,11 +1594,11 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       }
       metroHeadlightMat.emissiveIntensity = 1.4 + metro.headlightGlow * 1.2;
 
-      if (nowMs - lastHudSyncMs > 450) {
+      if (nowMs - lastHudSyncMs > 500) {
         lastHudSyncMs = nowMs;
         setMetroHudInfo({
           speedKmh: metro.speedKmh,
-          station: lang === 'vi' ? metro.nextStationVi : metro.nextStationEn,
+          station: langRef.current === 'vi' ? metro.nextStationVi : metro.nextStationEn,
         });
       }
 
@@ -1485,12 +1624,13 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
         bundle.haloMat.opacity = isSelected ? 0.45 + pulse * 0.42 : isHovered ? 0.3 : 0.0;
       }
 
-      // 5) Smooth X-Ray Glass Peel & Express Elevator Animation
+      // 5) Smooth frame-rate-independent X-Ray Glass Peel & Express Elevator Animation
       const isXRay = st.cameraMode === 'XRAY';
       const targetGlassOpacity = isXRay ? 0.14 : 0.94;
       const targetSlabOpacity = isXRay ? 0.22 : 1.0;
-      glassCurtainMat.opacity += (targetGlassOpacity - glassCurtainMat.opacity) * 0.12;
-      slabMat.opacity += (targetSlabOpacity - slabMat.opacity) * 0.12;
+      const xrayLerp = 1 - Math.exp(-7.5 * safeDt);
+      glassCurtainMat.opacity += (targetGlassOpacity - glassCurtainMat.opacity) * xrayLerp;
+      slabMat.opacity += (targetSlabOpacity - slabMat.opacity) * xrayLerp;
       xrayGroup.visible = isXRay || glassCurtainMat.opacity < 0.72;
 
       if (xrayGroup.visible) {
@@ -1511,7 +1651,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
         balconyPovGroup.rotation.y = Math.atan2(bt.x - bp.x, bt.z - bp.z);
       }
 
-      // 7) Smoothly interpolate Camera position, lookAt & FOV across modes and selected units
+      // 7) Frame-rate-independent exponential camera damping across modes and selected units
       const preset = computeCameraPreset(
         st.cameraMode,
         st.selectedUnit,
@@ -1536,23 +1676,28 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
         targetLookVec.set(preset.target.x, preset.target.y, preset.target.z);
       }
 
-      const lerpAlpha = 0.085;
-      camera.position.lerp(targetCamPos, lerpAlpha);
-      currentLookTarget.lerp(targetLookVec, lerpAlpha);
+      const camLerp = 1 - Math.exp(-5.4 * safeDt);
+      camera.position.lerp(targetCamPos, camLerp);
+      currentLookTarget.lerp(targetLookVec, camLerp);
       camera.lookAt(currentLookTarget);
 
       if (Math.abs(camera.fov - preset.fov) > 0.05) {
-        camera.fov += (preset.fov - camera.fov) * 0.1;
+        const fovLerp = 1 - Math.exp(-6.2 * safeDt);
+        camera.fov += (preset.fov - camera.fov) * fovLerp;
         camera.updateProjectionMatrix();
       }
 
       renderer.render(scene, camera);
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    syncLoopState();
 
     return () => {
+      syncLoopStateRef.current = null;
       window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      intersectionObserver?.disconnect();
+      reducedMotionQuery?.removeEventListener('change', onReducedMotionChange);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -1576,7 +1721,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [handleSelectUnitByCode, lang]);
+  }, [handleSelectUnitByCode]);
 
   const statusPillStyle = (st: SkyTowerUnitStatus) => {
     if (st === 'Available') {
@@ -1739,10 +1884,44 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
             })}
           </div>
 
-          {/* Live Metro Line-1 & Zoom Pill */}
-          <div className="pointer-events-auto hidden items-center gap-1.5 sm:flex">
+          {/* Live Metro Line-1, FPS Telemetry & Zoom Pill */}
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+            <span
+              data-testid="fps-telemetry-pill"
+              aria-label={lang === 'vi' ? 'Thông số khung hình 3D trực tiếp' : 'Live 3D FPS and Frame-Time telemetry'}
+              className="font-mono-tabular inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[10px] font-semibold backdrop-blur-md"
+              style={{
+                backgroundColor: hudGlassBg,
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-heading)',
+              }}
+            >
+              <span
+                ref={fpsDotRef}
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: isSimPaused ? '#F59E0B' : '#10B981' }}
+              />
+              <span ref={fpsTextRef}>60 FPS · 16.7ms</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setIsSimPaused((prev) => !prev)}
+              aria-pressed={isSimPaused}
+              data-testid="tower-3d-pause-toggle"
+              title={lang === 'vi' ? 'Tạm dừng / Chạy 3D (Space)' : 'Play / Pause 3D (Space)'}
+              className="font-mono-tabular cursor-pointer rounded-sm border px-2 py-1 text-[10px] font-semibold uppercase backdrop-blur-md transition-colors hover:opacity-80"
+              style={{
+                backgroundColor: hudGlassBg,
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-heading)',
+              }}
+            >
+              {isSimPaused ? (lang === 'vi' ? 'CHẠY' : 'PLAY') : (lang === 'vi' ? 'DỪNG' : 'PAUSE')}
+            </button>
+
             <div
-              className="font-mono-tabular inline-flex items-center gap-2 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold backdrop-blur-md"
+              className="font-mono-tabular hidden items-center gap-2 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold backdrop-blur-md sm:inline-flex"
               style={{
                 backgroundColor: hudGlassBg,
                 borderColor: 'var(--border-subtle)',
@@ -1759,7 +1938,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
 
             {cameraMode !== 'BALCONY_POV' && (
               <div
-                className="inline-flex items-center rounded-sm border backdrop-blur-md"
+                className="hidden items-center rounded-sm border backdrop-blur-md sm:inline-flex"
                 style={{ backgroundColor: hudGlassBg, borderColor: 'var(--border-subtle)' }}
               >
                 <button

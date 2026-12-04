@@ -199,6 +199,7 @@ export const ComparisonDrawer: React.FC<ComparisonDrawerProps> = ({
                                 <img
                                   src={row.residence.heroImage}
                                   alt={lang === 'vi' ? row.residence.nameVi : row.residence.nameEn}
+                                  decoding="async"
                                   className="h-full w-full object-cover"
                                 />
                                 <button
