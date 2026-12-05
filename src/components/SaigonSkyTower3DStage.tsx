@@ -488,7 +488,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
       e.preventDefault();
       liveRef.current.orbitDistance = Math.min(
         52,
