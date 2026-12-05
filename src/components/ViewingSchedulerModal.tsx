@@ -150,7 +150,7 @@ export const ViewingSchedulerModal: React.FC<ViewingSchedulerModalProps> = ({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center p-3 backdrop-blur-sm sm:p-6"
+      className="no-print fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
       style={{ backgroundColor: 'var(--backdrop-veil)' }}
       role="dialog"
       aria-modal="true"

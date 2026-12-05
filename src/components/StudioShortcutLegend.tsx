@@ -30,7 +30,7 @@ export const StudioShortcutLegend: React.FC<StudioShortcutLegendProps> = ({
           role="dialog"
           aria-label={isVi ? 'Phím tắt điều khiển Studio' : 'Studio Keyboard Shortcuts'}
           data-testid="studio-shortcut-dialog"
-          className="w-[280px] max-w-[calc(100vw-24px)] rounded-sm border p-3 backdrop-blur-md"
+          className="w-[280px] max-w-[calc(100vw-24px)] rounded-sm border p-3"
           style={{
             backgroundColor: 'var(--bg-glass)',
             borderColor: 'var(--border-strong)',
@@ -93,7 +93,7 @@ export const StudioShortcutLegend: React.FC<StudioShortcutLegendProps> = ({
         aria-expanded={open}
         aria-label={isVi ? 'Mở bảng phím tắt Studio (?)' : 'Toggle Studio Shortcuts (?)'}
         data-testid="studio-shortcut-pill"
-        className="font-mono-tabular inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold tracking-[0.1em] uppercase backdrop-blur-md transition-all"
+        className="font-mono-tabular inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-[10px] font-semibold tracking-[0.1em] uppercase transition-all"
         style={{
           backgroundColor: 'var(--bg-glass)',
           borderColor: 'var(--border-strong)',
