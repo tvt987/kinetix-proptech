@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
   ResidenceUnit36,
@@ -75,7 +75,7 @@ const DTI_BADGE: Record<DtiSafetyTier, { bg: string; border: string; ink: string
   },
 };
 
-export const MortgageSimulator: React.FC<MortgageSimulatorProps> = ({
+export const MortgageSimulator: React.FC<MortgageSimulatorProps> = React.memo(({
   unit,
   stagingStyle,
   fitOutBomVnd,
@@ -100,7 +100,7 @@ export const MortgageSimulator: React.FC<MortgageSimulatorProps> = ({
     if (merged.graceMonths > b.maxGraceMonths) {
       merged.graceMonths = b.maxGraceMonths;
     }
-    onChangeControls(merged);
+    startTransition(() => onChangeControls(merged));
   };
 
   // Legacy-compatible export payload builders using exact unit + floating rate
@@ -776,4 +776,4 @@ export const MortgageSimulator: React.FC<MortgageSimulatorProps> = ({
       </div>
     </section>
   );
-};
+});

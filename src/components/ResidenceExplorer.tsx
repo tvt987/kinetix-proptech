@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { startTransition, useMemo } from 'react';
 import type {
   ActiveEscrowHold,
   CurrencyCode,
@@ -71,7 +71,7 @@ const TIER_BANDS = [
   { id: 'T1', minF: 4, maxF: 13, en: 'T1 · Lower Riverfront Shaft (F04–F13)', vi: 'T1 · Khối Tháp Ven Sông Tầng Thấp (F04–F13)' },
 ] as const;
 
-export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = ({
+export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = React.memo(({
   residences,
   filteredUnits,
   selectedUnit,
@@ -116,7 +116,7 @@ export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = ({
   }, [residences, reservedUnitIds]);
 
   const patch = (partial: Partial<Residence36FilterState>) =>
-    onChangeFilters({ ...filters, ...partial });
+    startTransition(() => onChangeFilters({ ...filters, ...partial }));
 
   return (
     <section
@@ -625,4 +625,4 @@ export const ResidenceExplorer: React.FC<ResidenceExplorerProps> = ({
       </div>
     </section>
   );
-};
+});

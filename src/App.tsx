@@ -1,4 +1,13 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   DEFAULT_UNIT_36_ID,
   RESIDENCES_36,
@@ -96,17 +105,65 @@ function loadActiveHoldsV6(): Record<string, ActiveEscrowHold> {
 
 const StudioBandFallback: React.FC = () => (
   <div
-    className="no-print border-b py-12"
+    className="no-print min-h-[540px] border-b py-12"
     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
     aria-hidden="true"
   >
     <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
       <div className="h-3 w-48 rounded-sm" style={{ backgroundColor: 'var(--border-subtle)' }} />
       <div className="mt-3 h-7 w-80 max-w-full rounded-sm" style={{ backgroundColor: 'var(--border-subtle)' }} />
-      <div className="mt-6 h-64 rounded-sm border" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)' }} />
+      <div className="mt-6 h-80 rounded-sm border" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)' }} />
     </div>
   </div>
 );
+
+const DeferredStudioBand: React.FC<{
+  sectionId: string;
+  forceMount: boolean;
+  children: React.ReactNode;
+}> = ({ sectionId, forceMount, children }) => {
+  const [mounted, setMounted] = useState(forceMount);
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (forceMount) {
+      setMounted(true);
+    }
+  }, [forceMount]);
+
+  useEffect(() => {
+    if (mounted) return undefined;
+    const node = anchorRef.current;
+    if (!node || typeof IntersectionObserver !== 'function') {
+      setMounted(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setMounted(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [mounted]);
+
+  if (!mounted) {
+    return (
+      <div
+        id={sectionId}
+        ref={anchorRef}
+        className="no-print min-h-[520px] scroll-mt-16 border-b"
+        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-primary)' }}
+      />
+    );
+  }
+
+  return <Suspense fallback={<StudioBandFallback />}>{children}</Suspense>;
+};
 
 export const App: React.FC = () => {
   const [selectedUnitId, setSelectedUnitId] = useState<string>(DEFAULT_UNIT_36_ID);
@@ -147,6 +204,14 @@ export const App: React.FC = () => {
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [escrowModalUnitId, setEscrowModalUnitId] = useState<string | null>(null);
+  const [unlockedAllStudios, setUnlockedAllStudios] = useState(false);
+
+  useEffect(() => {
+    const anyOverlayOpen = isCompareOpen || isVaultOpen || Boolean(escrowModalUnitId);
+    window.dispatchEvent(
+      new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyOverlayOpen } })
+    );
+  }, [isCompareOpen, isVaultOpen, escrowModalUnitId]);
 
   // Vietnam 5-Bank Finance Workbench Controls
   const [financeControls, setFinanceControls] = useState<VietnamFinanceControlsState>({
@@ -182,14 +247,17 @@ export const App: React.FC = () => {
     }
   }, [reservedUnitIds]);
 
+  const deferredFilters = useDeferredValue(filters);
+  const deferredFinanceControls = useDeferredValue(financeControls);
+
   const selectedUnit = useMemo(
     () => getResidence36ById(selectedUnitId) ?? RESIDENCES_36[RESIDENCES_36.length - 1],
     [selectedUnitId]
   );
 
   const filteredUnits = useMemo(
-    () => filterAndSortResidences36(RESIDENCES_36, filters, reservedUnitIds, shortlistIds),
-    [filters, reservedUnitIds, shortlistIds]
+    () => filterAndSortResidences36(RESIDENCES_36, deferredFilters, reservedUnitIds, shortlistIds),
+    [deferredFilters, reservedUnitIds, shortlistIds]
   );
 
   const filteredUnitIds = useMemo(
@@ -255,20 +323,20 @@ export const App: React.FC = () => {
     () =>
       evaluateVietnamBankFinance({
         propertyPriceVnd: selectedUnit.priceVnd,
-        downPaymentPct: financeControls.downPaymentPct,
-        loanTermYears: financeControls.loanTermYears,
-        bankId: financeControls.bankId,
-        graceMonths: financeControls.graceMonths,
-        rateShockPct: financeControls.rateShockPct,
-        earlyPrepayYear: financeControls.earlyPrepayYear,
+        downPaymentPct: deferredFinanceControls.downPaymentPct,
+        loanTermYears: deferredFinanceControls.loanTermYears,
+        bankId: deferredFinanceControls.bankId,
+        graceMonths: deferredFinanceControls.graceMonths,
+        rateShockPct: deferredFinanceControls.rateShockPct,
+        earlyPrepayYear: deferredFinanceControls.earlyPrepayYear,
         estimatedMonthlyRentVnd: selectedUnit.estMonthlyRentVnd,
         monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(selectedUnit),
-        annualAppreciationPct: financeControls.annualAppreciationPct,
-        monthlyIncomeVnd: financeControls.monthlyIncomeVnd,
+        annualAppreciationPct: deferredFinanceControls.annualAppreciationPct,
+        monthlyIncomeVnd: deferredFinanceControls.monthlyIncomeVnd,
         fitOutBomVnd: stagingBom.totalFitOutDeltaVnd,
         stagingStyle: activeStagingStyle,
       }),
-    [selectedUnit, financeControls, stagingBom.totalFitOutDeltaVnd, activeStagingStyle]
+    [selectedUnit, deferredFinanceControls, stagingBom.totalFitOutDeltaVnd, activeStagingStyle]
   );
 
   const comparisonUnits = useMemo(
@@ -285,7 +353,12 @@ export const App: React.FC = () => {
   );
 
   const jumpToSection = useCallback((id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (id !== 'top') {
+      setUnlockedAllStudios(true);
+    }
+    window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    });
   }, []);
 
   const handleSelectUnit = useCallback((unitId: string) => {
@@ -438,7 +511,7 @@ export const App: React.FC = () => {
         />
 
         {/* STUDIO 1: Unified 36-Unit 3D Tower & Floor-Stack Matrix (F04–F28) */}
-        <Suspense fallback={<StudioBandFallback />}>
+        <DeferredStudioBand sectionId="tower-explorer" forceMount={unlockedAllStudios}>
           <ResidenceExplorer
             residences={RESIDENCES_36}
             filteredUnits={filteredUnits}
@@ -463,10 +536,10 @@ export const App: React.FC = () => {
             currency={currency}
             lang={lang}
           />
-        </Suspense>
+        </DeferredStudioBand>
 
         {/* STUDIO 2: Interactive 2D/3D CAD Floorplan, 2-Point Ruler, 4 Staging BOM & Sun Shadows */}
-        <Suspense fallback={<StudioBandFallback />}>
+        <DeferredStudioBand sectionId="floorplan-studio" forceMount={unlockedAllStudios}>
           <FloorplanStudio
             unit={selectedUnit}
             activeStagingStyle={activeStagingStyle}
@@ -484,10 +557,10 @@ export const App: React.FC = () => {
             onChangeSeason={setSeason}
             onLaunch3DCutaway={handleLaunch3DCutaway}
           />
-        </Suspense>
+        </DeferredStudioBand>
 
         {/* STUDIO 3: Balcony POV, Ray-vs-AABB Sightline Probes & Elevation Microclimate Simulator */}
-        <Suspense fallback={<StudioBandFallback />}>
+        <DeferredStudioBand sectionId="sightline-lab" forceMount={unlockedAllStudios}>
           <BalconySightlineLab
             unit={selectedUnit}
             residences={RESIDENCES_36}
@@ -500,10 +573,10 @@ export const App: React.FC = () => {
             onToggleLasers={setShowSightlineLasers}
             onSelectUnit={handleSelectUnit}
           />
-        </Suspense>
+        </DeferredStudioBand>
 
         {/* STUDIO 4: Vietnam 5-Bank Two-Phase Finance, Statutory Closing Costs & Newton-Raphson IRR */}
-        <Suspense fallback={<StudioBandFallback />}>
+        <DeferredStudioBand sectionId="mortgage-simulator" forceMount={unlockedAllStudios}>
           <MortgageSimulator
             unit={selectedUnit}
             stagingStyle={activeStagingStyle}
@@ -515,10 +588,10 @@ export const App: React.FC = () => {
             currency={currency}
             lang={lang}
           />
-        </Suspense>
+        </DeferredStudioBand>
 
         {/* STUDIO 5: Thu Thiem Commute Isochrone Explorer (14 POIs) & 5-Project Luxury Comp Matrix */}
-        <Suspense fallback={<StudioBandFallback />}>
+        <DeferredStudioBand sectionId="saigon-yield-map" forceMount={unlockedAllStudios}>
           <SaigonYieldMapLab
             currency={currency}
             lang={lang}
@@ -526,7 +599,7 @@ export const App: React.FC = () => {
             simulatorInterestRatePct={financeResult.floatingRatePct}
             simulatorLoanTermYears={financeControls.loanTermYears}
           />
-        </Suspense>
+        </DeferredStudioBand>
 
         {/* Branded A4 Print/PDF Investment Memorandum (@media print) */}
         <Suspense fallback={null}>

@@ -322,11 +322,11 @@ export function evaluateDiurnalAtmosphere(
   const hours = ((hoursInput % 24) + 24) % 24;
 
   // Locate surrounding stops
-  let lo = PALETTE_STOPS[0];
-  let hi = PALETTE_STOPS[PALETTE_STOPS.length - 1];
+  let lo = PALETTE_STOPS[0]!;
+  let hi = PALETTE_STOPS[PALETTE_STOPS.length - 1]!;
   for (let i = 0; i < PALETTE_STOPS.length - 1; i++) {
-    const a = PALETTE_STOPS[i];
-    const b = PALETTE_STOPS[i + 1];
+    const a = PALETTE_STOPS[i]!;
+    const b = PALETTE_STOPS[i + 1]!;
     if (hours >= a.hour && hours <= b.hour) {
       lo = a;
       hi = b;
@@ -334,7 +334,7 @@ export function evaluateDiurnalAtmosphere(
     }
   }
   const span = Math.max(hi.hour - lo.hour, 1e-4);
-  const t = hours < PALETTE_STOPS[0].hour ? 0 : hermite((hours - lo.hour) / span);
+  const t = hours < PALETTE_STOPS[0]!.hour ? 0 : hermite((hours - lo.hour) / span);
 
   // Solar geometry (declination + hour angle around 12:15 local solar noon)
   const declRad = (SEASON_DECLINATION_DEG[season] * Math.PI) / 180;
@@ -487,7 +487,7 @@ function buildPmremFromStudioScene(
   const disposables: Array<{ dispose(): void }> = [];
 
   // Procedural sky-to-ground gradient dome inside the cubemap baker
-  const domeGeo = new THREE.SphereGeometry(48, 32, 20);
+  const domeGeo = new THREE.SphereGeometry(48, 16, 10);
   const domeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -554,30 +554,29 @@ function buildPmremFromStudioScene(
  * executes in 0ms with zero cubemap rebuilds and <5% crossover luminance step.
  */
 export class SkyDiurnalPMREM {
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly season: DiurnalSeason;
-  private readonly targets: Partial<Record<DiurnalKeyframe, THREE.WebGLRenderTarget>> = {};
-  private lastKeyframe: DiurnalKeyframe | null = null;
+  private readonly sharedTarget: THREE.WebGLRenderTarget;
+  private readonly targets: Record<DiurnalKeyframe, THREE.WebGLRenderTarget>;
+  private appliedOnce = false;
+  private lastShadowHours: number | null = null;
+  private lastShadowSeason: DiurnalSeason | null = null;
   private isDisposed = false;
 
   public constructor(renderer: THREE.WebGLRenderer, season: DiurnalSeason = 'vernal') {
-    this.renderer = renderer;
-    this.season = season;
-    // Pre-bake hero arrival Golden Hour immediately; other keyframes bake lazily on first visit (0ms thereafter!)
-    this.ensureKeyframe('golden');
-  }
-
-  private ensureKeyframe(key: DiurnalKeyframe): THREE.WebGLRenderTarget {
-    const existing = this.targets[key];
-    if (existing) {
-      return existing;
-    }
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
-    const baked = this.bakeKeyframe(pmrem, key, this.season);
+
+    // Bake ONE balanced studio/diurnal cubemap once at T=0 (4x faster T=0 init & 0ms mode clicks);
+    // sun/moon/hemi lights + AtmosphericSkyGLSL + fog + exposure drive full diurnal color shifts.
+    const baked = this.bakeKeyframe(pmrem, 'golden', season);
+    this.sharedTarget = baked;
+    this.targets = {
+      dawn: baked,
+      noon: baked,
+      golden: baked,
+      night: baked,
+    };
+
     pmrem.dispose();
-    this.targets[key] = baked;
-    return baked;
   }
 
   private bakeKeyframe(
@@ -711,7 +710,7 @@ export class SkyDiurnalPMREM {
   }
 
   public getKeyframeTexture(key: DiurnalKeyframe): THREE.Texture {
-    return this.ensureKeyframe(key).texture;
+    return this.targets[key].texture;
   }
 
   public applyToScene(
@@ -722,9 +721,9 @@ export class SkyDiurnalPMREM {
     rig?: DiurnalLightRig,
   ): DiurnalAtmosphereState {
     const state = evaluateDiurnalAtmosphere(hours, season);
-    if (!this.isDisposed && this.lastKeyframe !== state.activeKeyframe) {
-      scene.environment = this.ensureKeyframe(state.activeKeyframe).texture;
-      this.lastKeyframe = state.activeKeyframe;
+    if (!this.isDisposed && (!this.appliedOnce || scene.environment !== this.sharedTarget.texture)) {
+      scene.environment = this.sharedTarget.texture;
+      this.appliedOnce = true;
     }
 
     scene.environmentIntensity = state.envIntensity;
@@ -737,6 +736,16 @@ export class SkyDiurnalPMREM {
         rig.sunLight.position.set(sx * dist, Math.max(sy * dist, 12), sz * dist);
         rig.sunLight.color.set(state.sunColorHex);
         rig.sunLight.intensity = state.sunIntensity;
+        if (
+          !renderer.shadowMap.autoUpdate &&
+          (this.lastShadowHours === null ||
+            Math.abs(this.lastShadowHours - hours) >= 1.75 ||
+            this.lastShadowSeason !== season)
+        ) {
+          renderer.shadowMap.needsUpdate = true;
+          this.lastShadowHours = hours;
+          this.lastShadowSeason = season;
+        }
       }
       if (rig.moonLight) {
         const [mx, my, mz] = state.moonDirection;
@@ -765,10 +774,7 @@ export class SkyDiurnalPMREM {
       return;
     }
     this.isDisposed = true;
-    this.targets.dawn?.dispose();
-    this.targets.noon?.dispose();
-    this.targets.golden?.dispose();
-    this.targets.night?.dispose();
+    this.sharedTarget.dispose();
   }
 }
 

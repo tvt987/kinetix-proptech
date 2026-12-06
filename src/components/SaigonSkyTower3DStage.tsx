@@ -60,7 +60,7 @@ const DEFAULT_ORBIT_AZIMUTH = -0.215;
 const DEFAULT_ORBIT_ELEVATION = 0.16;
 const DEFAULT_ORBIT_DISTANCE = 51.8;
 
-export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
+export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React.memo(({
   state,
   residences,
   onSelectUnit,
@@ -98,6 +98,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     state,
     residences,
     selectedUnit,
+    localHoveredUnitId: null as string | null,
     isPaused: false,
     reducedMotion: false,
     orbitAzimuthRad: DEFAULT_ORBIT_AZIMUTH,
@@ -288,8 +289,8 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     // 4. DETERMINISTIC PROCEDURAL PBR FOUNDRY (5 MULTI-MAP STACKS = 18+ TEXTURES!)
     // =========================================================================
     const isHighGpu = runtime.renderTier === 'high-gpu';
-    const primaryTexSize: 128 | 256 | 512 = isHighGpu ? 512 : 256;
-    const secondaryTexSize: 128 | 256 | 512 = isHighGpu ? 256 : 128;
+    const primaryTexSize: 128 | 256 = 256;
+    const secondaryTexSize: 128 | 256 = isHighGpu ? 256 : 128;
     const travertinePbr = createItalianTravertinePbr({
       size: primaryTexSize,
       repeatX: 2,
@@ -405,8 +406,26 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     // =========================================================================
     // 6. DIRECT 36-UNIT 3D RAYCAST PICKING & EXPONENTIAL-DAMPED POINTER ORBIT
     // =========================================================================
+    let cachedCanvasRect: DOMRect | null = null;
+    let cachedRectAtMs = 0;
+    let lastHoverRaycastMs = 0;
+    const invalidateCanvasRect = () => {
+      cachedCanvasRect = null;
+    };
+    window.addEventListener('resize', invalidateCanvasRect, { passive: true });
+    window.addEventListener('scroll', invalidateCanvasRect, { passive: true });
+
+    const getCanvasRect = (): DOMRect => {
+      const now = performance.now();
+      if (!cachedCanvasRect || now - cachedRectAtMs > 250) {
+        cachedCanvasRect = canvas.getBoundingClientRect();
+        cachedRectAtMs = now;
+      }
+      return cachedCanvasRect;
+    };
+
     const pickUnitAtPointer = (clientX: number, clientY: number): string | null => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = getCanvasRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       const ndc = runtime.scratch.vec2A;
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -431,6 +450,8 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       lr.dragStartX = e.clientX;
       lr.dragStartY = e.clientY;
       lr.dragMovedPx = 0;
+      cachedCanvasRect = canvas.getBoundingClientRect();
+      cachedRectAtMs = performance.now();
       canvas.setPointerCapture(e.pointerId);
     };
 
@@ -451,14 +472,20 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
           lr.orbitElevationRad = Math.max(0.12, Math.min(0.86, lr.orbitElevationRad + dy * 0.005));
         }
         canvas.style.cursor = 'grabbing';
+        runtime.requestImmediateFrame();
         return;
       }
 
+      const now = performance.now();
+      if (now - lastHoverRaycastMs < 45) return;
+      lastHoverRaycastMs = now;
+
       const hoveredId = pickUnitAtPointer(e.clientX, e.clientY);
-      if (hoveredId !== lr.state.hoveredUnitId) {
-        lr.onHoverUnit(hoveredId);
+      if (hoveredId !== lr.localHoveredUnitId) {
+        lr.localHoveredUnitId = hoveredId;
+        canvas.style.cursor = hoveredId ? 'pointer' : 'grab';
+        runtime.requestImmediateFrame();
       }
-      canvas.style.cursor = hoveredId ? 'pointer' : 'grab';
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -522,8 +549,20 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
     let lastCameraModeApplied = liveRef.current.state.cameraMode;
     let lastHudUpdateMs = 0;
     let lastOverlayProjectMs = 0;
+    let atmoShadowDebounceTimer: number | null = null;
     let cachedKitAtmo = initKitAtmo;
     let cachedSaigonAtmo = initAtmo;
+
+    const scheduleAtmoShadowBake = () => {
+      if (atmoShadowDebounceTimer !== null) {
+        window.clearTimeout(atmoShadowDebounceTimer);
+      }
+      atmoShadowDebounceTimer = window.setTimeout(() => {
+        atmoShadowDebounceTimer = null;
+        runtime.invalidateShadows();
+        runtime.requestImmediateFrame();
+      }, 180);
+    };
 
     const scratchEuler = new THREE.Euler();
     const scratchProjectVec = new THREE.Vector3();
@@ -532,6 +571,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       const lr = liveRef.current;
       const st = lr.state;
       const unit = lr.selectedUnit;
+      const activeHoveredId = lr.localHoveredUnitId ?? st.hoveredUnitId;
 
       const motionScale = lr.isPaused ? 0 : getReducedMotionScale(lr.reducedMotion);
       simElapsedSec += dt * motionScale;
@@ -539,6 +579,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       // 1) Continuous Diurnal PMREM + Lighting + Sky + Fog (0ms cubemap rebuild!)
       const atmoSig = `${st.timeOfDayHours.toFixed(2)}:${st.season}`;
       if (atmoSig !== lastAtmoSig) {
+        const isFirstAtmo = lastAtmoSig === '';
         lastAtmoSig = atmoSig;
         cachedKitAtmo = diurnalPmrem.applyToScene(
           scene,
@@ -563,7 +604,11 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
         riverBounceLight.color.set(
           cachedSaigonAtmo.goldenHourFactor > 0.3 ? '#FFC684' : '#B8D4EE'
         );
-        runtime.invalidateShadows();
+        if (isFirstAtmo) {
+          runtime.invalidateShadows();
+        } else {
+          scheduleAtmoShadowBake();
+        }
       }
 
       updateSkyUniforms(skyMat, cachedKitAtmo, simElapsedSec);
@@ -600,7 +645,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       tower.updateUnitStates({
         residences: lr.residences,
         selectedUnitId: unit.id,
-        hoveredUnitId: st.hoveredUnitId,
+        hoveredUnitId: activeHoveredId,
         filteredUnitIds: st.filteredUnitIds,
         comparisonUnitIds: st.comparisonUnitIds,
         highlightCompareIn3D: st.highlightCompareIn3D,
@@ -719,7 +764,21 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
               visible: proj.visible,
             });
           });
-          setComparePins2D(nextPins);
+          setComparePins2D((prev) => {
+            if (
+              prev.length === nextPins.length &&
+              prev.every(
+                (p, idx) =>
+                  p.unitId === nextPins[idx].unitId &&
+                  p.visible === nextPins[idx].visible &&
+                  Math.abs(p.x - nextPins[idx].x) <= 1 &&
+                  Math.abs(p.y - nextPins[idx].y) <= 1
+              )
+            ) {
+              return prev;
+            }
+            return nextPins;
+          });
         } else {
           setComparePins2D((prev) => (prev.length === 0 ? prev : []));
         }
@@ -753,9 +812,9 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
         }
 
         // Project hover-only precision micro-callout
-        if (st.hoveredUnitId && st.hoveredUnitId !== unit.id) {
-          const hp = tower.placementById.get(st.hoveredUnitId);
-          const hu = lr.residences.find((r) => r.id === st.hoveredUnitId);
+        if (activeHoveredId && activeHoveredId !== unit.id) {
+          const hp = tower.placementById.get(activeHoveredId);
+          const hu = lr.residences.find((r) => r.id === activeHoveredId);
           if (hp && hu) {
             const proj = projectWorldToViewport(
               [hp.pinAnchor.x, hp.pinAnchor.y, hp.pinAnchor.z],
@@ -765,7 +824,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
               scratchProjectVec
             );
             if (proj.visible) {
-              setHoverCallout2D({
+              const nextCallout: ProjectedHoverCallout = {
                 unitId: hu.id,
                 code: hu.code,
                 name: st.lang === 'vi' ? hu.nameVi : hu.nameEn,
@@ -773,9 +832,20 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
                 areaSqm: hu.areaSqm,
                 x: Math.round(proj.x),
                 y: Math.round(proj.y),
+              };
+              setHoverCallout2D((prev) => {
+                if (
+                  prev &&
+                  prev.unitId === nextCallout.unitId &&
+                  Math.abs(prev.x - nextCallout.x) <= 1 &&
+                  Math.abs(prev.y - nextCallout.y) <= 1
+                ) {
+                  return prev;
+                }
+                return nextCallout;
               });
             } else {
-              setHoverCallout2D(null);
+              setHoverCallout2D((prev) => (prev === null ? prev : null));
             }
           }
         } else {
@@ -786,22 +856,40 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       if (nowMs - lastHudUpdateMs > 550) {
         lastHudUpdateMs = nowMs;
         const metrics = window.__TVT_STAGE_METRICS__;
-        setHudTelemetry({
-          fps: Math.round(metrics?.fpsRolling ?? 60),
-          tier: runtime.renderTier,
-          metroSpeedKmh: metro.speedKmh,
-          metroStation: st.lang === 'vi' ? metro.nextStationVi : metro.nextStationEn,
+        const nextFps = Math.round(metrics?.fpsRolling ?? 60);
+        const nextStation = st.lang === 'vi' ? metro.nextStationVi : metro.nextStationEn;
+        setHudTelemetry((prev) => {
+          if (
+            prev.fps === nextFps &&
+            prev.tier === runtime.renderTier &&
+            prev.metroSpeedKmh === metro.speedKmh &&
+            prev.metroStation === nextStation
+          ) {
+            return prev;
+          }
+          return {
+            fps: nextFps,
+            tier: runtime.renderTier,
+            metroSpeedKmh: metro.speedKmh,
+            metroStation: nextStation,
+          };
         });
       }
 
       void dampFactor;
     });
 
-    // Guarantee immediate first-frame shadow bake, render & live window.__TVT_STAGE_METRICS__ publication
+    // Pre-compile GLSL shaders once & guarantee immediate first-frame shadow bake
+    runtime.precompileShaders();
     runtime.invalidateShadows();
     runtime.renderSingleFrame(0.016);
 
     return () => {
+      if (atmoShadowDebounceTimer !== null) {
+        window.clearTimeout(atmoShadowDebounceTimer);
+      }
+      window.removeEventListener('resize', invalidateCanvasRect);
+      window.removeEventListener('scroll', invalidateCanvasRect);
       rmQuery?.removeEventListener('change', onRmChange);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -977,6 +1065,6 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = ({
       )}
     </div>
   );
-};
+});
 
 export default SaigonSkyTower3DStage;

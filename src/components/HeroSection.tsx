@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type {
   CameraMode,
   KinetixStudioState,
@@ -82,7 +82,7 @@ function formatCountdownMs(remainingMs: number): string {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
 
-export const HeroSection: React.FC<HeroSectionProps> = ({
+export const HeroSection: React.FC<HeroSectionProps> = React.memo(({
   state,
   residences,
   selectedUnit,
@@ -107,8 +107,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onToggleShortlist,
 }) => {
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [localTime, setLocalTime] = useState(state.timeOfDayHours);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const isVi = state.lang === 'vi';
+  const deferredTime = useDeferredValue(state.timeOfDayHours);
+
+  useEffect(() => {
+    setLocalTime(state.timeOfDayHours);
+  }, [state.timeOfDayHours]);
 
   const activeHold = state.reservedUnitIds[selectedUnit.id];
   const hasAnyActiveHold = Object.keys(state.reservedUnitIds).length > 0;
@@ -121,8 +127,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   const effectiveStatus = getEffectiveStatus36(selectedUnit, state.reservedUnitIds, nowMs);
   const micro = useMemo(
-    () => computeUnitMicroclimate(selectedUnit, state.timeOfDayHours, state.season),
-    [selectedUnit, state.timeOfDayHours, state.season]
+    () => computeUnitMicroclimate(selectedUnit, deferredTime, state.season),
+    [selectedUnit, deferredTime, state.season]
   );
   const sightlineSummary = useMemo(
     () => probeAllLandmarksForUnit(selectedUnit),
@@ -518,15 +524,19 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               className="font-mono-tabular w-11 shrink-0 text-[11px] font-bold text-[#E4BD6F]"
               data-testid="dock-clock-label"
             >
-              {formatHourToClock(state.timeOfDayHours)}
+              {formatHourToClock(localTime)}
             </span>
             <input
               type="range"
               min={5.5}
               max={22.0}
               step={0.25}
-              value={state.timeOfDayHours}
-              onChange={(e) => onChangeTime(Number(e.target.value))}
+              value={localTime}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setLocalTime(next);
+                startTransition(() => onChangeTime(next));
+              }}
               aria-label={isVi ? 'Thanh thời gian trong ngày' : 'Diurnal Time of Day'}
               data-testid="dock-time-slider"
               className="kinetix-slider w-24 xl:w-32"
@@ -710,4 +720,4 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       </div>
     </section>
   );
-};
+});

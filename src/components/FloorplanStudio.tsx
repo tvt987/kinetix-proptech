@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
 import type {
   CurrencyCode,
   MeasurementPin,
@@ -70,7 +70,7 @@ function roomBox(poly: readonly [number, number][]): { x: number; y: number; w: 
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
-export const FloorplanStudio: React.FC<FloorplanStudioProps> = ({
+export const FloorplanStudio: React.FC<FloorplanStudioProps> = React.memo(({
   unit,
   activeStagingStyle,
   activeFloorplanRoomId,
@@ -93,6 +93,7 @@ export const FloorplanStudio: React.FC<FloorplanStudioProps> = ({
   const [lengthUnit, setLengthUnit] = useState<'m' | 'ft'>('m');
   const [draftStartM, setDraftStartM] = useState<[number, number] | null>(null);
   const [draftHoverM, setDraftHoverM] = useState<[number, number] | null>(null);
+  const deferredHours = useDeferredValue(timeOfDayHours);
 
   const styleProfile = STAGING_STYLE_PROFILES[activeStagingStyle];
   const bom = useMemo(
@@ -100,8 +101,8 @@ export const FloorplanStudio: React.FC<FloorplanStudioProps> = ({
     [unit, activeStagingStyle]
   );
   const sunSim = useMemo(
-    () => computeFloorplanSunSimulation(unit, timeOfDayHours, season),
-    [unit, timeOfDayHours, season]
+    () => computeFloorplanSunSimulation(unit, deferredHours, season),
+    [unit, deferredHours, season]
   );
 
   const [fpW, fpD] = unit.footprintM;
@@ -708,4 +709,4 @@ export const FloorplanStudio: React.FC<FloorplanStudioProps> = ({
       </div>
     </section>
   );
-};
+});

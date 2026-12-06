@@ -922,7 +922,7 @@ export function buildKinetixEnvironment(
   stationGroup.rotation.y = stPt.yawRad;
 
   const stationGlassMat = registry.track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xcbe8ff,
       emissive: new THREE.Color('#38BDF8'),
       emissiveIntensity: 0.28,
@@ -1006,13 +1006,12 @@ export function buildKinetixEnvironment(
     new THREE.MeshStandardMaterial({ color: 0x9c7348, roughness: 0.62, metalness: 0.05 })
   );
   const yachtGlassMat = registry.track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0x162538,
       emissive: new THREE.Color('#FFCB7A'),
       emissiveIntensity: 0.52,
       roughness: 0.08,
-      metalness: 0.35,
-      reflectivity: 0.95,
+      metalness: 0.42,
     })
   );
 
