@@ -11,7 +11,7 @@ import type {
 import { formatCurrency, formatPricePerSqm } from '../engines/currencyEngine';
 import { computeUnitMicroclimate } from '../engines/microclimateEngine';
 import { probeAllLandmarksForUnit } from '../engines/sightlineEngine';
-import { getEffectiveStatus36 } from '../engines/residenceEngine';
+import { getEffectiveStatus36 } from '../engines/residenceFilterCore';
 import { formatHourToClock } from '../engines/solarPathEngine';
 import {
   BlueprintIcon,
@@ -151,7 +151,7 @@ export const HeroSection: React.FC<HeroSectionProps> = React.memo(({
     const idx = residences.findIndex((u) => u.id === selectedUnit.id);
     if (idx < 0) return;
     const nextIdx = (idx + delta + residences.length) % residences.length;
-    onSelectUnit(residences[nextIdx].id);
+    startTransition(() => onSelectUnit(residences[nextIdx].id));
   };
 
   return (
@@ -551,10 +551,12 @@ export const HeroSection: React.FC<HeroSectionProps> = React.memo(({
                     type="button"
                     data-testid={`lighting-preset-${p.id}`}
                     onClick={() => {
-                      onChangeTime(p.hours);
-                      if (p.id === 'night') {
-                        onChangeCameraMode('night-skyline');
-                      }
+                      startTransition(() => {
+                        onChangeTime(p.hours);
+                        if (p.id === 'night') {
+                          onChangeCameraMode('night-skyline');
+                        }
+                      });
                     }}
                     className="font-mono-tabular cursor-pointer whitespace-nowrap rounded-sm border px-2 py-0.5 text-[9.5px] font-semibold transition-colors"
                     style={{
@@ -582,15 +584,17 @@ export const HeroSection: React.FC<HeroSectionProps> = React.memo(({
                   type="button"
                   data-testid={`camera-mode-${cam.id}`}
                   onClick={() => {
-                    onChangeCameraMode(cam.id);
-                    if (cam.id === 'cutaway') {
-                      onChangeCutawayFloor(selectedUnit.floor);
-                    } else if (state.cutawayFloor !== null) {
-                      onChangeCutawayFloor(null);
-                    }
-                    if (cam.id === 'night-skyline' && state.timeOfDayHours < 19.0) {
-                      onChangeTime(20.5);
-                    }
+                    startTransition(() => {
+                      onChangeCameraMode(cam.id);
+                      if (cam.id === 'cutaway') {
+                        onChangeCutawayFloor(selectedUnit.floor);
+                      } else if (state.cutawayFloor !== null) {
+                        onChangeCutawayFloor(null);
+                      }
+                      if (cam.id === 'night-skyline' && state.timeOfDayHours < 19.0) {
+                        onChangeTime(20.5);
+                      }
+                    });
                   }}
                   className="font-mono-tabular cursor-pointer whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors"
                   style={{
@@ -633,7 +637,10 @@ export const HeroSection: React.FC<HeroSectionProps> = React.memo(({
               aria-label={isVi ? 'Lớp phân tích 3D' : '3D Analytical Overlay'}
               data-testid="dock-overlay-select"
               value={state.overlayMode}
-              onChange={(e) => onChangeOverlayMode(e.target.value as OverlayMode)}
+              onChange={(e) => {
+                const nextMode = e.target.value as OverlayMode;
+                startTransition(() => onChangeOverlayMode(nextMode));
+              }}
               className="font-mono-tabular cursor-pointer rounded-sm border border-white/20 bg-[#0B1628] px-2 py-0.5 text-[9.5px] font-semibold text-[#F8F5EE] focus:border-[#E4BD6F] focus:outline-none"
             >
               {OVERLAY_MODES.map((ov) => (

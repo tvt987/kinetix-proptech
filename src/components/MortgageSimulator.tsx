@@ -13,12 +13,13 @@ import {
   buildInvestmentDossierJson,
   buildInvestmentDossierMarkdown,
   computeInterestRateStressTest,
+  evaluateVietnamBankFinance,
   type VietnamBankId,
   type VietnamInstitutionalFinanceResult,
 } from '../engines/mortgageEngine';
 import { formatCurrency } from '../engines/currencyEngine';
 import { computeResidenceMonthlyMaintenance } from '../engines/residenceEngine';
-import { STAGING_STYLE_PROFILES } from '../engines/floorplanCadEngine';
+import { STAGING_STYLE_PROFILES, computeStagingFitOutBom } from '../engines/floorplanCadEngine';
 import {
   DownloadIcon,
   PrinterIcon,
@@ -39,10 +40,10 @@ export interface VietnamFinanceControlsState {
 export interface MortgageSimulatorProps {
   unit: ResidenceUnit36;
   stagingStyle: StagingStyle;
-  fitOutBomVnd: number;
+  fitOutBomVnd?: number;
   controls: VietnamFinanceControlsState;
   onChangeControls: (next: VietnamFinanceControlsState) => void;
-  financeResult: VietnamInstitutionalFinanceResult;
+  financeResult?: VietnamInstitutionalFinanceResult;
   onPrintDossier: () => void;
   currency: CurrencyCode;
   lang: Language;
@@ -78,10 +79,10 @@ const DTI_BADGE: Record<DtiSafetyTier, { bg: string; border: string; ink: string
 export const MortgageSimulator: React.FC<MortgageSimulatorProps> = React.memo(({
   unit,
   stagingStyle,
-  fitOutBomVnd,
+  fitOutBomVnd: providedFitOutBomVnd,
   controls,
   onChangeControls,
-  financeResult,
+  financeResult: providedFinanceResult,
   onPrintDossier,
   currency,
   lang,
@@ -89,6 +90,32 @@ export const MortgageSimulator: React.FC<MortgageSimulatorProps> = React.memo(({
   const isVi = lang === 'vi';
   const [exportFeedback, setExportFeedback] = useState<'idle' | 'md' | 'json' | 'csv'>('idle');
   const [hoveredYr, setHoveredYr] = useState<number>(10);
+
+  const fitOutBomVnd = useMemo(
+    () => providedFitOutBomVnd ?? computeStagingFitOutBom(unit, stagingStyle).totalFitOutDeltaVnd,
+    [providedFitOutBomVnd, unit, stagingStyle]
+  );
+
+  const financeResult = useMemo(
+    () =>
+      providedFinanceResult ??
+      evaluateVietnamBankFinance({
+        propertyPriceVnd: unit.priceVnd,
+        downPaymentPct: controls.downPaymentPct,
+        loanTermYears: controls.loanTermYears,
+        bankId: controls.bankId,
+        graceMonths: controls.graceMonths,
+        rateShockPct: controls.rateShockPct,
+        earlyPrepayYear: controls.earlyPrepayYear,
+        estimatedMonthlyRentVnd: unit.estMonthlyRentVnd,
+        monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(unit),
+        annualAppreciationPct: controls.annualAppreciationPct,
+        monthlyIncomeVnd: controls.monthlyIncomeVnd,
+        fitOutBomVnd,
+        stagingStyle,
+      }),
+    [providedFinanceResult, unit, controls, fitOutBomVnd, stagingStyle]
+  );
 
   const bank = VIETNAM_BANK_PACKAGES[controls.bankId];
   const stagingProf = STAGING_STYLE_PROFILES[stagingStyle];

@@ -1,8 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DisposableRegistry } from './proceduralPbrFoundry';
 
 export type RenderTier = 'high-gpu' | 'balanced-swiftshader';
@@ -208,48 +204,18 @@ export interface HalfResBloomOptions {
 }
 
 /**
- * Optional half-resolution (0.5x) selective HDR bloom pipeline for discrete GPUs.
- * Never instantiated on balanced-swiftshader or integrated laptop GPUs.
+ * Strictly lazy-loaded half-resolution (0.5x) selective HDR bloom pipeline for discrete GPUs.
+ * Dynamically imports EffectComposer / UnrealBloomPass on demand — never included in T=0 JS
+ * and never instantiated on balanced-swiftshader or integrated laptop GPUs.
  */
-export function createHalfResBloomPipeline(
+export async function loadHalfResBloomPipeline(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
   options: HalfResBloomOptions = {},
-): StagePostProcessor {
-  const scale = options.resolutionScale ?? 0.5;
-  const size = renderer.getSize(new THREE.Vector2());
-  const composer = new EffectComposer(renderer);
-  const renderPass = new RenderPass(scene, camera);
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.max(1, Math.floor(size.x * scale)), Math.max(1, Math.floor(size.y * scale))),
-    options.strength ?? 0.28,
-    options.radius ?? 0.45,
-    options.threshold ?? 1.05,
-  );
-  const outputPass = new OutputPass();
-
-  composer.addPass(renderPass);
-  composer.addPass(bloomPass);
-  composer.addPass(outputPass);
-
-  return {
-    render(dt: number): void {
-      composer.render(dt);
-    },
-    setSize(width: number, height: number): void {
-      composer.setSize(width, height);
-      bloomPass.resolution.set(
-        Math.max(1, Math.floor(width * scale)),
-        Math.max(1, Math.floor(height * scale)),
-      );
-    },
-    dispose(): void {
-      bloomPass.dispose();
-      outputPass.dispose();
-      composer.dispose();
-    },
-  };
+): Promise<StagePostProcessor> {
+  const { createHalfResBloomPipeline } = await import('./postBloomPipeline');
+  return createHalfResBloomPipeline(renderer, scene, camera, options);
 }
 
 interface TelemetryInspectOptions {
@@ -496,7 +462,7 @@ export class StudioStageRuntime {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type =
-      this.activeTier === 'high-gpu' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      this.activeTier === 'high-gpu' ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
 
@@ -513,12 +479,23 @@ export class StudioStageRuntime {
       this.tierProfile.enableBloom &&
       options.enablePostBloomOnHighGpu === true
     ) {
-      this.postProcessor = createHalfResBloomPipeline(
+      void loadHalfResBloomPipeline(
         this.renderer,
         this.scene,
         this.camera,
         options.bloomOptions,
-      );
+      )
+        .then((pipeline) => {
+          if (this.isDisposed) {
+            pipeline.dispose();
+            return;
+          }
+          this.postProcessor = pipeline;
+          this.resize();
+        })
+        .catch(() => {
+          // Graceful fallback to direct WebGLRenderer pass if postprocessing chunk cannot load
+        });
     }
 
     this.resize();
@@ -736,8 +713,13 @@ export class StudioStageRuntime {
 
   private scheduleNextFrame(): void {
     if (this.isDisposed || this.rafId !== null || this.paceTimerId !== null) return;
-    if (this.activeTier === 'balanced-swiftshader' && this.frameCounter >= 2 && typeof window !== 'undefined') {
-      const waitMs = Math.max(95, this.swiftshaderMinFrameIntervalMs);
+    if (
+      this.activeTier === 'balanced-swiftshader' &&
+      this.swiftshaderMinFrameIntervalMs > 16 &&
+      this.frameCounter >= 2 &&
+      typeof window !== 'undefined'
+    ) {
+      const waitMs = this.swiftshaderMinFrameIntervalMs;
       this.paceTimerId = window.setTimeout(() => {
         this.paceTimerId = null;
         if (!this.isDisposed && !this.isDocumentHidden && this.isInViewport && !this.isExternalPaused && this.rafId === null) {
@@ -782,6 +764,7 @@ export class StudioStageRuntime {
 
     if (
       this.activeTier === 'balanced-swiftshader' &&
+      this.swiftshaderMinFrameIntervalMs > 16 &&
       this.frameCounter > 0 &&
       this.lastRenderMs > 0 &&
       nowMs - this.lastRenderMs < this.swiftshaderMinFrameIntervalMs
@@ -794,7 +777,10 @@ export class StudioStageRuntime {
     this.lastTimestampMs = nowMs;
     this.lastRenderMs = nowMs;
     const rawDtSec = rawDtMs * 0.001;
-    const maxDtSec = this.activeTier === 'balanced-swiftshader' ? 0.14 : 0.05;
+    const maxDtSec =
+      this.activeTier === 'balanced-swiftshader' && this.swiftshaderMinFrameIntervalMs > 35
+        ? 0.14
+        : 0.05;
     const dt = clampDeltaTime(rawDtSec, maxDtSec);
     this.elapsedSec += dt;
 
@@ -844,6 +830,7 @@ export class StudioStageRuntime {
     if (
       this.frameCounter === 1 ||
       this.frameCounter === 5 ||
+      this.frameCounter === 25 ||
       this.frameCounter % 90 === 0
     ) {
       this.publishTelemetrySnapshot();

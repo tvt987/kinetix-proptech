@@ -1,35 +1,74 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type {
   CurrencyCode,
   ResidenceUnit36,
   StagingStyle,
 } from '../types/studioContract';
 import type { Language } from '../types/proptech';
-import type { VietnamInstitutionalFinanceResult } from '../engines/mortgageEngine';
-import { STAGING_STYLE_PROFILES } from '../engines/floorplanCadEngine';
+import {
+  evaluateVietnamBankFinance,
+  type VietnamInstitutionalFinanceResult,
+} from '../engines/mortgageEngine';
+import { STAGING_STYLE_PROFILES, computeStagingFitOutBom } from '../engines/floorplanCadEngine';
+import { computeResidenceMonthlyMaintenance } from '../engines/residenceEngine';
 import { probeAllLandmarksForUnit } from '../engines/sightlineEngine';
 import { computeUnitMicroclimate } from '../engines/microclimateEngine';
 import { formatCurrency, formatPricePerSqm } from '../engines/currencyEngine';
+import type { VietnamFinanceControlsState } from './MortgageSimulator';
 
 export interface PrintableDossierProps {
   unit: ResidenceUnit36;
   stagingStyle: StagingStyle;
-  finance: VietnamInstitutionalFinanceResult;
+  finance?: VietnamInstitutionalFinanceResult;
+  financeControls?: VietnamFinanceControlsState;
   currency: CurrencyCode;
   lang: Language;
 }
 
+const DEFAULT_PRINT_CONTROLS: VietnamFinanceControlsState = {
+  bankId: 'VCB',
+  downPaymentPct: 30,
+  loanTermYears: 20,
+  graceMonths: 12,
+  rateShockPct: 2,
+  earlyPrepayYear: 2,
+  annualAppreciationPct: 7.0,
+  monthlyIncomeVnd: 950_000_000,
+};
+
 export const PrintableDossier: React.FC<PrintableDossierProps> = ({
   unit,
   stagingStyle,
-  finance,
+  finance: providedFinance,
+  financeControls,
   currency,
   lang,
 }) => {
   const isVi = lang === 'vi';
   const staging = STAGING_STYLE_PROFILES[stagingStyle];
-  const sightlines = probeAllLandmarksForUnit(unit);
-  const micro = computeUnitMicroclimate(unit);
+  const sightlines = useMemo(() => probeAllLandmarksForUnit(unit), [unit]);
+  const micro = useMemo(() => computeUnitMicroclimate(unit), [unit]);
+
+  const finance = useMemo(() => {
+    if (providedFinance) return providedFinance;
+    const ctrl = financeControls ?? DEFAULT_PRINT_CONTROLS;
+    const bom = computeStagingFitOutBom(unit, stagingStyle);
+    return evaluateVietnamBankFinance({
+      propertyPriceVnd: unit.priceVnd,
+      downPaymentPct: ctrl.downPaymentPct,
+      loanTermYears: ctrl.loanTermYears,
+      bankId: ctrl.bankId,
+      graceMonths: ctrl.graceMonths,
+      rateShockPct: ctrl.rateShockPct,
+      earlyPrepayYear: ctrl.earlyPrepayYear,
+      estimatedMonthlyRentVnd: unit.estMonthlyRentVnd,
+      monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(unit),
+      annualAppreciationPct: ctrl.annualAppreciationPct,
+      monthlyIncomeVnd: ctrl.monthlyIncomeVnd,
+      fitOutBomVnd: bom.totalFitOutDeltaVnd,
+      stagingStyle,
+    });
+  }, [providedFinance, financeControls, unit, stagingStyle]);
 
   return (
     <article className="print-only-dossier p-6 text-[#141E30]">

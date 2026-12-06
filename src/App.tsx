@@ -1,6 +1,7 @@
 import React, {
   Suspense,
   lazy,
+  startTransition,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -25,15 +26,12 @@ import type {
   SightlineLandmarkId,
   StagingStyle,
 } from './types/studioContract';
-import type { Language, ThemeMode, VipPassRecord } from './types/proptech';
+import type { Language, ThemeMode } from './types/proptech';
 import {
   DEFAULT_FILTER_36,
-  computeResidenceMonthlyMaintenance,
   filterAndSortResidences36,
   type Residence36FilterState,
-} from './engines/residenceEngine';
-import { computeStagingFitOutBom } from './engines/floorplanCadEngine';
-import { evaluateVietnamBankFinance } from './engines/mortgageEngine';
+} from './engines/residenceFilterCore';
 import {
   probeSameOriginLiveApi,
   resolveInitialApiMode,
@@ -41,14 +39,22 @@ import {
   type EscrowLockApiResponse,
 } from './engines/apiClient';
 import {
+  countSavedVipPasses,
   loadShortlistIds,
-  loadVipPasses,
   saveShortlistIds,
-} from './engines/vaultStorageEngine';
+} from './engines/shortlistStorageCore';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { Footer } from './components/Footer';
 import type { VietnamFinanceControlsState } from './components/MortgageSimulator';
+
+const VIETNAM_BANK_FLOATING_BASE_PCT: Record<VietnamFinanceControlsState['bankId'], number> = {
+  VCB: 9.8,
+  TCB: 10.2,
+  BIDV: 9.8,
+  HSBC: 9.5,
+  SCB: 9.5,
+};
 
 // Strictly lazy-loaded deep workbench studios (keeps initial entry JS <= 55 kB!)
 const ResidenceExplorer = lazy(() =>
@@ -148,7 +154,7 @@ const DeferredStudioBand: React.FC<{
           observer.disconnect();
         }
       },
-      { rootMargin: '600px 0px' }
+      { rootMargin: '0px 0px', threshold: 0.01 }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -201,7 +207,7 @@ export const App: React.FC = () => {
   const [shortlistIds, setShortlistIds] = useState<string[]>(() =>
     loadShortlistIds(VALID_UNIT_IDS)
   );
-  const [vipPasses] = useState<VipPassRecord[]>(() => loadVipPasses());
+  const [savedVipPassCount] = useState<number>(() => countSavedVipPasses());
 
   // Slide-over drawers & modals (NEVER unmount the persistent 3D stage!)
   const [isCompareOpen, setIsCompareOpen] = useState(false);
@@ -209,6 +215,23 @@ export const App: React.FC = () => {
   const [isDocsOpen, setIsDocsOpen] = useState(false);
   const [escrowModalUnitId, setEscrowModalUnitId] = useState<string | null>(null);
   const [unlockedAllStudios, setUnlockedAllStudios] = useState(false);
+  const [isPrintMounted, setIsPrintMounted] = useState(false);
+  const [pendingPrintTrigger, setPendingPrintTrigger] = useState(false);
+
+  useEffect(() => {
+    const onBeforePrint = () => setIsPrintMounted(true);
+    window.addEventListener('beforeprint', onBeforePrint);
+    return () => window.removeEventListener('beforeprint', onBeforePrint);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingPrintTrigger || !isPrintMounted) return undefined;
+    const timer = window.setTimeout(() => {
+      setPendingPrintTrigger(false);
+      window.print();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [pendingPrintTrigger, isPrintMounted]);
 
   useEffect(() => {
     const anyOverlayOpen =
@@ -259,6 +282,7 @@ export const App: React.FC = () => {
     () => getResidence36ById(selectedUnitId) ?? RESIDENCES_36[RESIDENCES_36.length - 1],
     [selectedUnitId]
   );
+  const deferredSelectedUnit = useDeferredValue(selectedUnit);
 
   const filteredUnits = useMemo(
     () => filterAndSortResidences36(RESIDENCES_36, deferredFilters, reservedUnitIds, shortlistIds),
@@ -268,6 +292,23 @@ export const App: React.FC = () => {
   const filteredUnitIds = useMemo(
     () => new Set(filteredUnits.map((u) => u.id)),
     [filteredUnits]
+  );
+
+  // Lightweight zero-engine-import floating rate & down-payment summary for secondary deferred labs
+  const effectiveFloatingRatePct = useMemo(
+    () =>
+      Number(
+        (
+          VIETNAM_BANK_FLOATING_BASE_PCT[deferredFinanceControls.bankId] +
+          deferredFinanceControls.rateShockPct
+        ).toFixed(2)
+      ),
+    [deferredFinanceControls.bankId, deferredFinanceControls.rateShockPct]
+  );
+
+  const simulatorDownPaymentVnd = useMemo(
+    () => Math.round(deferredSelectedUnit.priceVnd * (deferredFinanceControls.downPaymentPct / 100)),
+    [deferredSelectedUnit.priceVnd, deferredFinanceControls.downPaymentPct]
   );
 
   // Merged 20-Field KinetixStudioState shared with SaigonSkyTower3DStage
@@ -318,32 +359,6 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Live Fit-Out BOM delta from Studio 2 feeds directly into Studio 4 Finance!
-  const stagingBom = useMemo(
-    () => computeStagingFitOutBom(selectedUnit, activeStagingStyle),
-    [selectedUnit, activeStagingStyle]
-  );
-
-  const financeResult = useMemo(
-    () =>
-      evaluateVietnamBankFinance({
-        propertyPriceVnd: selectedUnit.priceVnd,
-        downPaymentPct: deferredFinanceControls.downPaymentPct,
-        loanTermYears: deferredFinanceControls.loanTermYears,
-        bankId: deferredFinanceControls.bankId,
-        graceMonths: deferredFinanceControls.graceMonths,
-        rateShockPct: deferredFinanceControls.rateShockPct,
-        earlyPrepayYear: deferredFinanceControls.earlyPrepayYear,
-        estimatedMonthlyRentVnd: selectedUnit.estMonthlyRentVnd,
-        monthlyMaintenanceFeeVnd: computeResidenceMonthlyMaintenance(selectedUnit),
-        annualAppreciationPct: deferredFinanceControls.annualAppreciationPct,
-        monthlyIncomeVnd: deferredFinanceControls.monthlyIncomeVnd,
-        fitOutBomVnd: stagingBom.totalFitOutDeltaVnd,
-        stagingStyle: activeStagingStyle,
-      }),
-    [selectedUnit, deferredFinanceControls, stagingBom.totalFitOutDeltaVnd, activeStagingStyle]
-  );
-
   const comparisonUnits = useMemo(
     () =>
       comparisonUnitIds
@@ -359,7 +374,7 @@ export const App: React.FC = () => {
 
   const jumpToSection = useCallback((id: string) => {
     if (id !== 'top') {
-      setUnlockedAllStudios(true);
+      startTransition(() => setUnlockedAllStudios(true));
     }
     window.requestAnimationFrame(() => {
       document.getElementById(id)?.scrollIntoView({ behavior: 'auto', block: 'start' });
@@ -369,10 +384,29 @@ export const App: React.FC = () => {
   const handleSelectUnit = useCallback((unitId: string) => {
     const found = getResidence36ById(unitId);
     if (!found) return;
-    setSelectedUnitId(found.id);
-    setMeasurementPins([]);
-    setActiveFloorplanRoomId('living');
-    setCutawayFloor((prev) => (prev !== null ? found.floor : null));
+    startTransition(() => {
+      setSelectedUnitId(found.id);
+      setMeasurementPins([]);
+      setActiveFloorplanRoomId('living');
+      setCutawayFloor((prev) => (prev !== null ? found.floor : null));
+    });
+  }, []);
+
+  const handleChangeFilters = useCallback((next: Residence36FilterState) => {
+    startTransition(() => setFilters(next));
+  }, []);
+
+  const handleChangeFinanceControls = useCallback((next: VietnamFinanceControlsState) => {
+    startTransition(() => setFinanceControls(next));
+  }, []);
+
+  const handleChangeOverlayMode = useCallback((mode: OverlayMode) => {
+    startTransition(() => setOverlayMode(mode));
+  }, []);
+
+  const handlePrintDossier = useCallback(() => {
+    setIsPrintMounted(true);
+    setPendingPrintTrigger(true);
   }, []);
 
   const handleToggleCompare = useCallback((unitId: string) => {
@@ -461,7 +495,7 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const vaultCount = shortlistIds.length + Object.keys(reservedUnitIds).length + vipPasses.length;
+  const vaultCount = shortlistIds.length + Object.keys(reservedUnitIds).length + savedVipPassCount;
 
   return (
     <div className="min-h-screen transition-colors" style={{ backgroundColor: 'var(--bg-primary)' }}>
@@ -496,7 +530,7 @@ export const App: React.FC = () => {
           onChangeSeason={setSeason}
           onChangeCameraMode={setCameraMode}
           onChangeCutawayFloor={setCutawayFloor}
-          onChangeOverlayMode={setOverlayMode}
+          onChangeOverlayMode={handleChangeOverlayMode}
           onSelectLandmark={setActiveSightlineLandmarkId}
           onToggleSightlines={setShowSightlineLasers}
           onAddMeasurementPin={handleAddMeasurementPin}
@@ -521,9 +555,9 @@ export const App: React.FC = () => {
           <ResidenceExplorer
             residences={RESIDENCES_36}
             filteredUnits={filteredUnits}
-            selectedUnit={selectedUnit}
+            selectedUnit={deferredSelectedUnit}
             filters={filters}
-            onChangeFilters={setFilters}
+            onChangeFilters={handleChangeFilters}
             reservedUnitIds={reservedUnitIds}
             compareIds={comparisonUnitIds}
             shortlistIds={shortlistIds}
@@ -547,7 +581,7 @@ export const App: React.FC = () => {
         {/* STUDIO 2: Interactive 2D/3D CAD Floorplan, 2-Point Ruler, 4 Staging BOM & Sun Shadows */}
         <DeferredStudioBand sectionId="floorplan-studio" forceMount={unlockedAllStudios}>
           <FloorplanStudio
-            unit={selectedUnit}
+            unit={deferredSelectedUnit}
             activeStagingStyle={activeStagingStyle}
             activeFloorplanRoomId={activeFloorplanRoomId}
             measurementPins={measurementPins}
@@ -568,7 +602,7 @@ export const App: React.FC = () => {
         {/* STUDIO 3: Balcony POV, Ray-vs-AABB Sightline Probes & Elevation Microclimate Simulator */}
         <DeferredStudioBand sectionId="sightline-lab" forceMount={unlockedAllStudios}>
           <BalconySightlineLab
-            unit={selectedUnit}
+            unit={deferredSelectedUnit}
             residences={RESIDENCES_36}
             activeLandmarkId={activeSightlineLandmarkId}
             showSightlineLasers={showSightlineLasers}
@@ -584,13 +618,11 @@ export const App: React.FC = () => {
         {/* STUDIO 4: Vietnam 5-Bank Two-Phase Finance, Statutory Closing Costs & Newton-Raphson IRR */}
         <DeferredStudioBand sectionId="mortgage-simulator" forceMount={unlockedAllStudios}>
           <MortgageSimulator
-            unit={selectedUnit}
+            unit={deferredSelectedUnit}
             stagingStyle={activeStagingStyle}
-            fitOutBomVnd={stagingBom.totalFitOutDeltaVnd}
-            controls={financeControls}
-            onChangeControls={setFinanceControls}
-            financeResult={financeResult}
-            onPrintDossier={() => window.print()}
+            controls={deferredFinanceControls}
+            onChangeControls={handleChangeFinanceControls}
+            onPrintDossier={handlePrintDossier}
             currency={currency}
             lang={lang}
           />
@@ -601,22 +633,24 @@ export const App: React.FC = () => {
           <SaigonYieldMapLab
             currency={currency}
             lang={lang}
-            simulatorDownPaymentVnd={financeResult.downPaymentVnd}
-            simulatorInterestRatePct={financeResult.floatingRatePct}
-            simulatorLoanTermYears={financeControls.loanTermYears}
+            simulatorDownPaymentVnd={simulatorDownPaymentVnd}
+            simulatorInterestRatePct={effectiveFloatingRatePct}
+            simulatorLoanTermYears={deferredFinanceControls.loanTermYears}
           />
         </DeferredStudioBand>
 
-        {/* Branded A4 Print/PDF Investment Memorandum (@media print) */}
-        <Suspense fallback={null}>
-          <PrintableDossier
-            unit={selectedUnit}
-            stagingStyle={activeStagingStyle}
-            finance={financeResult}
-            currency={currency}
-            lang={lang}
-          />
-        </Suspense>
+        {/* Strictly Lazy-Loaded A4 Print/PDF Investment Memorandum (fetched ONLY on Print / beforeprint!) */}
+        {isPrintMounted && (
+          <Suspense fallback={null}>
+            <PrintableDossier
+              unit={deferredSelectedUnit}
+              stagingStyle={activeStagingStyle}
+              financeControls={deferredFinanceControls}
+              currency={currency}
+              lang={lang}
+            />
+          </Suspense>
+        )}
       </main>
 
       <Footer lang={lang} />
@@ -630,9 +664,9 @@ export const App: React.FC = () => {
             highlightCompareIn3D={highlightCompareIn3D}
             reservedUnitIds={reservedUnitIds}
             assumptions={{
-              downPaymentPct: financeControls.downPaymentPct,
-              loanTermYears: financeControls.loanTermYears,
-              annualInterestRatePct: financeResult.floatingRatePct,
+              downPaymentPct: deferredFinanceControls.downPaymentPct,
+              loanTermYears: deferredFinanceControls.loanTermYears,
+              annualInterestRatePct: effectiveFloatingRatePct,
             }}
             currency={currency}
             lang={lang}
@@ -662,7 +696,6 @@ export const App: React.FC = () => {
             residences={RESIDENCES_36}
             shortlistIds={shortlistIds}
             reservedUnitIds={reservedUnitIds}
-            vipPasses={vipPasses}
             currency={currency}
             lang={lang}
             onRemoveShortlist={handleToggleShortlist}

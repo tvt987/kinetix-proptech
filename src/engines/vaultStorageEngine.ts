@@ -1,52 +1,21 @@
 import type { DepositHoldRecord, VipPassRecord } from '../types/proptech';
 import { generateDeterministicQrMatrix } from './vipPassEngine';
+import {
+  DEPOSIT_HOLDS_STORAGE_KEY,
+  SHORTLIST_STORAGE_KEY,
+  VIP_PASSES_STORAGE_KEY,
+  loadShortlistIds,
+  resolveBrowserStorage as resolveStorage,
+  saveShortlistIds,
+} from './shortlistStorageCore';
 
-export const SHORTLIST_STORAGE_KEY = 'kinetix_shortlist_v2';
-export const VIP_PASSES_STORAGE_KEY = 'kinetix_vip_passes_v2';
-export const DEPOSIT_HOLDS_STORAGE_KEY = 'kinetix_deposit_holds_v2';
-
-function resolveStorage(explicit?: Storage): Storage | null {
-  if (explicit) return explicit;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-export function loadShortlistIds(validResidenceIds: string[], explicitStorage?: Storage): string[] {
-  const storage = resolveStorage(explicitStorage);
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(SHORTLIST_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const validSet = new Set(validResidenceIds);
-    const deduped: string[] = [];
-    for (const item of parsed) {
-      if (typeof item === 'string' && validSet.has(item) && !deduped.includes(item)) {
-        deduped.push(item);
-      }
-    }
-    return deduped;
-  } catch {
-    return [];
-  }
-}
-
-export function saveShortlistIds(ids: string[], explicitStorage?: Storage): void {
-  const storage = resolveStorage(explicitStorage);
-  if (!storage) return;
-  try {
-    storage.setItem(SHORTLIST_STORAGE_KEY, JSON.stringify(ids));
-  } catch {
-    // Ignore storage quota / privacy mode errors gracefully
-  }
-}
+export {
+  DEPOSIT_HOLDS_STORAGE_KEY,
+  SHORTLIST_STORAGE_KEY,
+  VIP_PASSES_STORAGE_KEY,
+  loadShortlistIds,
+  saveShortlistIds,
+};
 
 function isValidPassShape(item: unknown): item is Omit<VipPassRecord, 'qrMatrix'> & { qrMatrix?: boolean[][] } {
   if (!item || typeof item !== 'object') return false;

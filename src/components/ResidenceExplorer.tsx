@@ -15,7 +15,7 @@ import {
   getEffectiveStatus36,
   type Residence36FilterState,
   type SortOption36,
-} from '../engines/residenceEngine';
+} from '../engines/residenceFilterCore';
 import { formatCurrency, formatPricePerSqm } from '../engines/currencyEngine';
 import { RESIDENCE_36_FLOORS } from '../data/residences36';
 import {

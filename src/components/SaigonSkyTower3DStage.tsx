@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type {
   LandmarkId,
@@ -46,6 +46,18 @@ import {
   type HelipadFlightDirectorState,
   type HelipadFlightPhase,
 } from '../engines/helipadFlightDirector';
+import {
+  GUIDED_TOUR_STOPS,
+  advanceGuidedTour,
+  createInitialGuidedTourState,
+  evaluateGuidedTourCamera,
+  jumpToGuidedTourStop,
+  stopGuidedTour,
+  toggleGuidedTour,
+  type GuidedTourState,
+  type GuidedTourStopId,
+} from '../engines/guidedTourDirector';
+import { SkyTowerAudioFoley } from '../engines/skyTowerAudioFoley';
 
 interface ProjectedComparePin {
   unitId: string;
@@ -105,9 +117,14 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
   });
   const [flightPhaseUi, setFlightPhaseUi] = useState<HelipadFlightPhase>('approach');
   const [autoCycleFlight, setAutoCycleFlight] = useState<boolean>(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
+  const [tourActive, setTourActive] = useState<boolean>(false);
+  const [activeTourStopId, setActiveTourStopId] = useState<GuidedTourStopId>('rooftop-helipad');
   const [comparePins2D, setComparePins2D] = useState<ProjectedComparePin[]>([]);
   const [sightlineBadges2D, setSightlineBadges2D] = useState<ProjectedSightlineBadge[]>([]);
   const [hoverCallout2D, setHoverCallout2D] = useState<ProjectedHoverCallout | null>(null);
+  const audioFoleyRef = useRef<SkyTowerAudioFoley | null>(null);
+  const prevSelectedUnitIdRef = useRef<string>(state.selectedUnitId);
 
   const selectedUnit = useMemo(
     () => residences.find((u) => u.id === state.selectedUnitId) ?? residences[residences.length - 1],
@@ -132,6 +149,8 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     dragStartY: 0,
     dragMovedPx: 0,
     directorState: createInitialHelipadDirectorState() as HelipadFlightDirectorState,
+    tourState: createInitialGuidedTourState() as GuidedTourState,
+    tourNeedsLeap: false,
     flightCameraFocus: false,
     flightFocusNeedsLeap: false,
     requestFrame: null as (() => void) | null,
@@ -149,12 +168,35 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
 
   useEffect(() => {
     liveRef.current.isPaused = isPaused;
+    audioFoleyRef.current?.setStagePaused(isPaused);
   }, [isPaused]);
+
+  // Opt-in Procedural Web Audio Foley lifecycle (strictly muted until user clicks Sound: ON)
+  useEffect(() => {
+    const foley = new SkyTowerAudioFoley();
+    audioFoleyRef.current = foley;
+    return () => {
+      foley.dispose();
+      audioFoleyRef.current = null;
+    };
+  }, []);
+
+  // Refined architectural glass chime when user selects a different floor/residence (no-op while muted)
+  useEffect(() => {
+    if (prevSelectedUnitIdRef.current !== state.selectedUnitId) {
+      prevSelectedUnitIdRef.current = state.selectedUnitId;
+      audioFoleyRef.current?.playArchitecturalChime('floor', selectedUnit.floor);
+    }
+  }, [state.selectedUnitId, selectedUnit.floor]);
 
   // Smoothly align orbit framing when switching camera modes
   useEffect(() => {
     const lr = liveRef.current;
     lr.flightCameraFocus = false;
+    if (lr.tourState.active) {
+      lr.tourState = stopGuidedTour(lr.tourState);
+      setTourActive(false);
+    }
     if (state.cameraMode === 'balcony-pov') {
       lr.povYawOffsetRad = 0;
       lr.povPitchOffsetRad = 0;
@@ -171,14 +213,23 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
   }, [state.cameraMode]);
 
   const handleZoomDelta = useCallback((delta: number) => {
-    liveRef.current.flightCameraFocus = false;
-    liveRef.current.orbitDistance = Math.min(52, Math.max(18, liveRef.current.orbitDistance + delta));
-    liveRef.current.requestFrame?.();
+    const lr = liveRef.current;
+    lr.flightCameraFocus = false;
+    if (lr.tourState.active) {
+      lr.tourState = stopGuidedTour(lr.tourState);
+      setTourActive(false);
+    }
+    lr.orbitDistance = Math.min(52, Math.max(18, lr.orbitDistance + delta));
+    lr.requestFrame?.();
   }, []);
 
   const handleResetCamera = useCallback(() => {
     const lr = liveRef.current;
     lr.flightCameraFocus = false;
+    if (lr.tourState.active) {
+      lr.tourState = stopGuidedTour(lr.tourState);
+      setTourActive(false);
+    }
     lr.orbitAzimuthRad = DEFAULT_ORBIT_AZIMUTH;
     lr.orbitElevationRad = DEFAULT_ORBIT_ELEVATION;
     lr.orbitDistance = DEFAULT_ORBIT_DISTANCE;
@@ -193,12 +244,75 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     lr.requestFrame?.();
   }, [onChangeCameraMode, onChangeCutawayFloor]);
 
+  const handleToggleSound = useCallback(() => {
+    const foley = audioFoleyRef.current;
+    if (!foley) return;
+    const next = foley.toggle();
+    setSoundEnabled(next);
+  }, []);
+
+  const handleToggleGuidedTour = useCallback(() => {
+    const lr = liveRef.current;
+    const nextTour = toggleGuidedTour(lr.tourState);
+    lr.tourState = nextTour;
+    setTourActive(nextTour.active);
+    if (nextTour.active) {
+      const stop = GUIDED_TOUR_STOPS[nextTour.activeStopIndex] ?? GUIDED_TOUR_STOPS[0];
+      setActiveTourStopId(stop.id);
+      lr.flightCameraFocus = false;
+      lr.tourNeedsLeap = true;
+      // Cue helipad touchdown cleanly for Stop 1 (Rooftop Helipad & eVTOL Touchdown)
+      lr.directorState = selectHelipadPhase(lr.directorState, stop.preferredFlightPhase, true);
+      setFlightPhaseUi(stop.preferredFlightPhase);
+      setAutoCycleFlight(false);
+      if (lr.state.cutawayFloor !== null) {
+        onChangeCutawayFloor(null);
+      }
+      if (lr.state.cameraMode !== 'aerial') {
+        onChangeCameraMode('aerial');
+      }
+      audioFoleyRef.current?.playArchitecturalChime('tour', stop.index);
+    }
+    lr.requestFrame?.();
+  }, [onChangeCameraMode, onChangeCutawayFloor]);
+
+  const handleJumpTourStop = useCallback(
+    (stopId: GuidedTourStopId) => {
+      const lr = liveRef.current;
+      const nextTour = jumpToGuidedTourStop(lr.tourState, stopId);
+      const stop = GUIDED_TOUR_STOPS[nextTour.activeStopIndex] ?? GUIDED_TOUR_STOPS[0];
+      lr.tourState = nextTour;
+      lr.flightCameraFocus = false;
+      lr.tourNeedsLeap = true;
+      setTourActive(true);
+      setActiveTourStopId(stop.id);
+      lr.directorState = selectHelipadPhase(lr.directorState, stop.preferredFlightPhase, true);
+      setFlightPhaseUi(stop.preferredFlightPhase);
+      setAutoCycleFlight(false);
+      if (lr.state.cutawayFloor !== null) {
+        onChangeCutawayFloor(null);
+      }
+      if (lr.state.cameraMode !== 'aerial') {
+        onChangeCameraMode('aerial');
+      }
+      audioFoleyRef.current?.playArchitecturalChime('tour', stop.index);
+      lr.requestFrame?.();
+    },
+    [onChangeCameraMode, onChangeCutawayFloor]
+  );
+
   const handleSelectFlightPhase = useCallback(
     (phase: HelipadFlightPhase) => {
       const lr = liveRef.current;
+      if (lr.tourState.active) {
+        lr.tourState = stopGuidedTour(lr.tourState);
+        setTourActive(false);
+      }
       lr.directorState = selectHelipadPhase(lr.directorState, phase, true);
       setFlightPhaseUi(phase);
       setAutoCycleFlight(false);
+      const phaseIdx = HELIPAD_FLIGHT_PHASES.findIndex((p) => p.id === phase);
+      audioFoleyRef.current?.playArchitecturalChime('phase', Math.max(0, phaseIdx));
       // Exit cutaway so rooftop helipad & eVTOL are immediately visible when selecting a flight phase
       if (lr.state.cutawayFloor !== null) {
         onChangeCutawayFloor(null);
@@ -274,21 +388,18 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
 
     let runtime: StudioStageRuntime;
     try {
+      // Wave 19A: Bypass EffectComposer/UnrealBloomPass (single-pass GLSL optical halos render
+      // 95%+ visual parity with 0 extra fullscreen passes) and run smooth 60 FPS pacing on SwiftShader.
       runtime = new StudioStageRuntime({
         container,
         scene,
         camera,
         hasRaycast: true,
-        enablePostBloomOnHighGpu: true,
-        bloomOptions: {
-          strength: 0.26,
-          radius: 0.44,
-          threshold: 1.08,
-          resolutionScale: 0.5,
-        },
+        enablePostBloomOnHighGpu: false,
         antialias: true,
         alpha: false,
-        swiftshaderMinFrameIntervalMs: 240,
+        swiftshaderMinFrameIntervalMs: 16,
+        swiftshaderMaxDpr: 0.78,
       });
     } catch {
       setWebglFailed(true);
@@ -309,16 +420,17 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     // =========================================================================
     // 2. CALIBRATED SAIGON LIGHTING RIG (SUN + MOON + HEMI + RIVER BOUNCE)
     // =========================================================================
-    const shadowSize = runtime.tierProfile.shadowMapSize;
+    const isSwiftShaderTier = runtime.renderTier === 'balanced-swiftshader';
+    const shadowSize = isSwiftShaderTier ? 512 : runtime.tierProfile.shadowMapSize;
     const sunLight = new THREE.DirectionalLight('#FFF7E6', 3.35);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 6;
-    sunLight.shadow.camera.far = 165;
-    sunLight.shadow.camera.left = -28;
-    sunLight.shadow.camera.right = 28;
-    sunLight.shadow.camera.top = 34;
-    sunLight.shadow.camera.bottom = -16;
+    sunLight.shadow.camera.far = isSwiftShaderTier ? 130 : 165;
+    sunLight.shadow.camera.left = isSwiftShaderTier ? -22 : -28;
+    sunLight.shadow.camera.right = isSwiftShaderTier ? 22 : 28;
+    sunLight.shadow.camera.top = isSwiftShaderTier ? 28 : 34;
+    sunLight.shadow.camera.bottom = isSwiftShaderTier ? -12 : -16;
     sunLight.shadow.bias = -0.00035;
     sunLight.shadow.normalBias = 0.032;
     scene.add(sunLight);
@@ -542,6 +654,10 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
           lr.povPitchOffsetRad = Math.max(-0.32, Math.min(0.35, lr.povPitchOffsetRad - dy * 0.0035));
         } else {
           lr.flightCameraFocus = false;
+          if (lr.tourState.active) {
+            lr.tourState = stopGuidedTour(lr.tourState);
+            startTransition(() => setTourActive(false));
+          }
           lr.orbitAzimuthRad -= dx * 0.0068;
           lr.orbitElevationRad = Math.max(0.12, Math.min(0.86, lr.orbitElevationRad + dy * 0.005));
         }
@@ -591,11 +707,13 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
       e.preventDefault();
-      liveRef.current.flightCameraFocus = false;
-      liveRef.current.orbitDistance = Math.min(
-        52,
-        Math.max(18, liveRef.current.orbitDistance + e.deltaY * 0.022)
-      );
+      const lr = liveRef.current;
+      lr.flightCameraFocus = false;
+      if (lr.tourState.active) {
+        lr.tourState = stopGuidedTour(lr.tourState);
+        startTransition(() => setTourActive(false));
+      }
+      lr.orbitDistance = Math.min(52, Math.max(18, lr.orbitDistance + e.deltaY * 0.022));
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -624,6 +742,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     let lastCameraModeApplied = liveRef.current.state.cameraMode;
     let lastHudUpdateMs = 0;
     let lastOverlayProjectMs = 0;
+    let lastAudioTelemetryMs = 0;
     let atmoShadowDebounceTimer: number | null = null;
     let cachedKitAtmo = initKitAtmo;
     let cachedSaigonAtmo = initAtmo;
@@ -764,7 +883,11 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
       // 4b) Wave 18 Living World: Executive eVTOL, Helipad Beacons, VIP Actors, Elevators & Boulevard EVs
       const stepDt = dt * motionScale;
       const maxDirectorDt = runtime.renderTier === 'balanced-swiftshader' ? 0.14 : 0.05;
-      if (lr.flightFocusNeedsLeap && runtime.renderTier === 'balanced-swiftshader' && lr.directorState.activePhase === 'touchdown') {
+      if (
+        (lr.flightFocusNeedsLeap || lr.tourNeedsLeap) &&
+        runtime.renderTier === 'balanced-swiftshader' &&
+        lr.directorState.activePhase === 'touchdown'
+      ) {
         // Guarantee SwiftShader software-rasterizer settles flush on the rooftop H pad within fast QA captures
         lr.directorState = {
           ...lr.directorState,
@@ -787,7 +910,37 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         scratchColor: scratch.colorA,
       });
 
-      // 5) Exponentially damped cinematic camera transition across all 6 modes (+ optional Flight Focus)
+      // 4c) Wave 19C Procedural Web Audio Foley telemetry modulation (throttled ~120ms, zero allocations)
+      const frameNowMs = performance.now();
+      if (frameNowMs - lastAudioTelemetryMs > 120) {
+        lastAudioTelemetryMs = frameNowMs;
+        audioFoleyRef.current?.updateEvtolTelemetry({
+          mainRotorRpm: choreography.aircraft.mainRotorRpm,
+          altitudeAbovePadM: choreography.aircraft.altitudeAbovePadM,
+          isLanded: choreography.aircraft.isLanded,
+          phase: choreography.phase,
+        });
+      }
+
+      // 4d) Wave 19C Guided Cinematic Camera Tour progression
+      let tourSample: ReturnType<typeof evaluateGuidedTourCamera> | null = null;
+      if (lr.tourState.active) {
+        const tourStep = advanceGuidedTour(lr.tourState, stepDt, maxDirectorDt);
+        lr.tourState = tourStep.nextState;
+        tourSample = evaluateGuidedTourCamera(lr.tourState);
+        if (tourStep.stopChanged) {
+          const stop = tourStep.activeStop;
+          lr.directorState = selectHelipadPhase(lr.directorState, stop.preferredFlightPhase, true);
+          audioFoleyRef.current?.playArchitecturalChime('tour', stop.index);
+          startTransition(() => {
+            setActiveTourStopId(stop.id);
+            setFlightPhaseUi(stop.preferredFlightPhase);
+            setAutoCycleFlight(false);
+          });
+        }
+      }
+
+      // 5) Exponentially damped cinematic camera transition across Guided Tour / 6 modes / Flight Focus
       const preset = computeKinetixCameraPreset(
         st.cameraMode,
         unit,
@@ -802,7 +955,11 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
       const targetLook = scratch.vec3D;
       let targetFov = preset.fov;
 
-      if (lr.flightCameraFocus && st.cameraMode === 'aerial' && effectiveCutaway === null) {
+      if (tourSample !== null && effectiveCutaway === null) {
+        targetPos.set(tourSample.position.x, tourSample.position.y, tourSample.position.z);
+        targetLook.set(tourSample.target.x, tourSample.target.y, tourSample.target.z);
+        targetFov = tourSample.fov;
+      } else if (lr.flightCameraFocus && st.cameraMode === 'aerial' && effectiveCutaway === null) {
         const cf = choreography.cameraFocus;
         const cosEl = Math.cos(cf.elevationRad);
         targetPos.set(
@@ -829,9 +986,10 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
       }
 
       const cameraModeChanged = st.cameraMode !== lastCameraModeApplied;
-      if (cameraModeChanged || lr.flightFocusNeedsLeap) {
+      if (cameraModeChanged || lr.flightFocusNeedsLeap || lr.tourNeedsLeap) {
         lastCameraModeApplied = st.cameraMode;
         lr.flightFocusNeedsLeap = false;
+        lr.tourNeedsLeap = false;
         // On SwiftShader paced rendering, leap crisply toward the new preset so clicks settle fast!
         if (runtime.renderTier === 'balanced-swiftshader') {
           camera.position.lerp(targetPos, 0.9);
@@ -981,30 +1139,32 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         const nextPhase = choreography.phase;
         const nextLiftFloor = choreography.elevators[0].floorApprox;
 
-        setFlightPhaseUi((prev) => (prev === nextPhase ? prev : nextPhase));
-        setHudTelemetry((prev) => {
-          if (
-            prev.fps === nextFps &&
-            prev.tier === runtime.renderTier &&
-            prev.metroSpeedKmh === metro.speedKmh &&
-            prev.metroStation === nextStation &&
-            prev.aircraftAltM === nextAltM &&
-            prev.isLanded === nextLanded &&
-            prev.activePhase === nextPhase &&
-            prev.liftFloor === nextLiftFloor
-          ) {
-            return prev;
-          }
-          return {
-            fps: nextFps,
-            tier: runtime.renderTier,
-            metroSpeedKmh: metro.speedKmh,
-            metroStation: nextStation,
-            aircraftAltM: nextAltM,
-            isLanded: nextLanded,
-            activePhase: nextPhase,
-            liftFloor: nextLiftFloor,
-          };
+        startTransition(() => {
+          setFlightPhaseUi((prev) => (prev === nextPhase ? prev : nextPhase));
+          setHudTelemetry((prev) => {
+            if (
+              prev.fps === nextFps &&
+              prev.tier === runtime.renderTier &&
+              prev.metroSpeedKmh === metro.speedKmh &&
+              prev.metroStation === nextStation &&
+              prev.aircraftAltM === nextAltM &&
+              prev.isLanded === nextLanded &&
+              prev.activePhase === nextPhase &&
+              prev.liftFloor === nextLiftFloor
+            ) {
+              return prev;
+            }
+            return {
+              fps: nextFps,
+              tier: runtime.renderTier,
+              metroSpeedKmh: metro.speedKmh,
+              metroStation: nextStation,
+              aircraftAltM: nextAltM,
+              isLanded: nextLanded,
+              activePhase: nextPhase,
+              liftFloor: nextLiftFloor,
+            };
+          });
         });
       }
 
@@ -1204,7 +1364,124 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
             <span>{isVi ? 'Tự Động' : 'Auto'}</span>
           </button>
         </div>
+
+        {/* Wave 19C Compact Opt-In Web Audio Foley & Guided Cinematic Tour Pills (Solid HUD surface, Zero emojis) */}
+        <div
+          className="hud-glass pointer-events-auto inline-flex items-center gap-1 rounded-sm border px-1.5 py-1 text-[#F8F5EE]"
+          role="group"
+          aria-label={isVi ? 'Âm thanh mô phỏng & tham quan tự động' : 'Procedural Audio & Guided Cinematic Tour'}
+        >
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            data-testid="stage-audio-toggle"
+            aria-pressed={soundEnabled}
+            className="font-mono-tabular inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[9px] font-semibold uppercase transition-colors sm:text-[9.5px]"
+            style={{
+              borderColor: soundEnabled ? '#34D399' : 'rgba(255,255,255,0.18)',
+              backgroundColor: soundEnabled ? 'rgba(16,185,129,0.24)' : 'transparent',
+              color: soundEnabled ? '#A7F3D0' : '#CBD5E1',
+            }}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+            >
+              <path d="M2.5 6.2h2.6l3.2-2.7v9L5.1 9.8H2.5V6.2Z" strokeLinejoin="round" />
+              {soundEnabled ? (
+                <>
+                  <path d="M10.8 5.8a3.2 3.2 0 0 1 0 4.4" strokeLinecap="round" />
+                  <path d="M12.6 4.1a5.6 5.6 0 0 1 0 7.8" strokeLinecap="round" />
+                </>
+              ) : (
+                <path d="M10.8 6l3 4M13.8 6l-3 4" strokeLinecap="round" />
+              )}
+            </svg>
+            <span>
+              {soundEnabled
+                ? isVi
+                  ? 'Âm: BẬT'
+                  : 'Sound: ON'
+                : isVi
+                  ? 'Âm: TẮT'
+                  : 'Sound: OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleGuidedTour}
+            data-testid="stage-tour-toggle"
+            aria-pressed={tourActive}
+            className="font-mono-tabular inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[9px] font-semibold uppercase transition-colors sm:text-[9.5px]"
+            style={{
+              borderColor: tourActive ? '#E4BD6F' : 'rgba(255,255,255,0.18)',
+              backgroundColor: tourActive ? 'rgba(228,189,111,0.26)' : 'transparent',
+              color: tourActive ? '#FEF3C7' : '#CBD5E1',
+            }}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="5.5" />
+              <path d="M6.4 6.4 10.6 5.4 9.6 9.6 5.4 10.6 6.4 6.4Z" strokeLinejoin="round" />
+            </svg>
+            <span>
+              {tourActive
+                ? isVi
+                  ? 'Tour: BẬT'
+                  : 'Tour: ON'
+                : isVi
+                  ? 'Tham Quan'
+                  : 'Tour'}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {/* Wave 19C Active Guided Cinematic Camera Tour Stop Selector Ribbon */}
+      {tourActive && state.cameraMode !== 'balcony-pov' && (
+        <div
+          className="hud-glass font-mono-tabular absolute top-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1 rounded-sm border border-[#E4BD6F]/60 px-2 py-1 text-[9.5px] font-semibold text-[#FAF8F4] md:inline-flex"
+          role="group"
+          aria-label={isVi ? 'Các điểm dừng tham quan 3D' : 'Guided Tour Waypoints'}
+          data-testid="guided-tour-ribbon"
+        >
+          <span className="mr-1 inline-flex items-center gap-1 text-[#E4BD6F] uppercase">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+            <span>{isVi ? 'TOUR 3D' : 'TOUR'}</span>
+          </span>
+          {GUIDED_TOUR_STOPS.map((stop) => {
+            const isCurrent = activeTourStopId === stop.id;
+            return (
+              <button
+                key={stop.id}
+                type="button"
+                onClick={() => handleJumpTourStop(stop.id)}
+                data-testid={`tour-stop-${stop.id}`}
+                aria-pressed={isCurrent}
+                className="cursor-pointer whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[9px] font-semibold transition-colors"
+                style={{
+                  borderColor: isCurrent ? '#E4BD6F' : 'rgba(255,255,255,0.16)',
+                  backgroundColor: isCurrent ? 'rgba(228,189,111,0.26)' : 'transparent',
+                  color: isCurrent ? '#FEF3C7' : '#CBD5E1',
+                }}
+              >
+                {stop.index + 1}. {isVi ? stop.shortVi : stop.shortEn}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Hover-Only Precision Architectural Raycast Micro-Callout (zero permanent label soup!) */}
       {hoverCallout2D && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type {
   ActiveEscrowHold,
   CurrencyCode,
@@ -6,6 +6,7 @@ import type {
 } from '../types/studioContract';
 import type { Language, VipPassRecord } from '../types/proptech';
 import { formatCurrency } from '../engines/currencyEngine';
+import { loadVipPasses } from '../engines/vaultStorageEngine';
 import { CloseIcon, ShieldCheckIcon, TrashIcon, VaultIcon } from './Icons';
 
 export interface VipVaultDrawerProps {
@@ -14,7 +15,7 @@ export interface VipVaultDrawerProps {
   residences: readonly ResidenceUnit36[];
   shortlistIds: readonly string[];
   reservedUnitIds: Record<string, ActiveEscrowHold>;
-  vipPasses: readonly VipPassRecord[];
+  vipPasses?: readonly VipPassRecord[];
   currency: CurrencyCode;
   lang: Language;
   onRemoveShortlist: (unitId: string) => void;
@@ -37,7 +38,7 @@ export const VipVaultDrawer: React.FC<VipVaultDrawerProps> = ({
   residences,
   shortlistIds,
   reservedUnitIds,
-  vipPasses,
+  vipPasses: providedVipPasses,
   currency,
   lang,
   onRemoveShortlist,
@@ -48,6 +49,7 @@ export const VipVaultDrawer: React.FC<VipVaultDrawerProps> = ({
   const isVi = lang === 'vi';
   const [tab, setTab] = useState<'shortlist' | 'holds' | 'passes'>('shortlist');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const vipPasses = useMemo(() => providedVipPasses ?? loadVipPasses(), [providedVipPasses]);
 
   const activeHoldEntries = Object.entries(reservedUnitIds);
 
