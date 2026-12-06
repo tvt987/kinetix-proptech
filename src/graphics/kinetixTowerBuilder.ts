@@ -47,8 +47,10 @@ import {
   createBeveledSlabGeometry,
   createCrownPortalArchGeometry,
   createFlutedBronzeFinGeometry,
-  createPerimeterBalustradeGeometry,
   createSaigonRainTreeGeometries,
+  createSculptedWaveBalustradeGeometry,
+  createSculptedWaveSlabGeometry,
+  createSkyGardenFoliageClusterGeometry,
 } from './kinetixArchGeometry';
 import { createHairlineLightBladeMaterial } from './kinetixOpticalGlow';
 
@@ -118,76 +120,80 @@ export function buildKinetixTower(
     return m;
   };
 
-  // Shared high-craft PBR Materials (with full normalMap + roughnessMap + metalnessMap!)
+  // Shared museum-grade sunlit PBR Materials (pearl-ivory travertine, brushed champagne-titanium, azure Low-E glass)
   const travertineMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0xf6efe4,
+      color: 0xfbf7f0,
       map: materials.travertine.map,
       normalMap: materials.travertine.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: materials.travertine.roughnessMap,
-      roughness: 0.62,
-      metalness: 0.04,
+      roughness: 0.46,
+      metalness: 0.06,
+      envMapIntensity: 1.15,
     })
   );
 
   const warmPlinthStoneMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0xe6dac7,
+      color: 0xf1e8da,
       map: materials.travertine.map,
       normalMap: materials.travertine.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: materials.travertine.roughnessMap,
-      roughness: 0.68,
-      metalness: 0.05,
+      roughness: 0.54,
+      metalness: 0.06,
+      envMapIntensity: 1.1,
     })
   );
 
   const flutedBronzeMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0xe8ca8e,
+      color: 0xf2e7d2,
       map: materials.bronze.map,
       normalMap: materials.bronze.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: materials.bronze.roughnessMap,
       metalnessMap: materials.bronze.metalnessMap,
-      roughness: 0.24,
+      roughness: 0.20,
       metalness: 0.88,
+      envMapIntensity: 1.55,
     })
   );
 
   const obsidianBronzeMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x424a59,
+      color: 0x62738a,
       map: materials.obsidianMetal.map,
       normalMap: materials.obsidianMetal.normalMap,
       roughnessMap: materials.obsidianMetal.roughnessMap,
       metalnessMap: materials.obsidianMetal.metalnessMap,
-      roughness: 0.26,
-      metalness: 0.84,
+      roughness: 0.22,
+      metalness: 0.86,
+      envMapIntensity: 1.55,
     })
   );
 
   const smokedOakMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0xb68a5c,
+      color: 0xc99662,
       map: materials.smokedOak.map,
       normalMap: materials.smokedOak.normalMap,
       roughnessMap: materials.smokedOak.roughnessMap,
-      roughness: 0.58,
+      roughness: 0.52,
       metalness: 0.04,
     })
   );
 
   const cornerLoggiaGlassMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x8db3cc,
+      color: 0x9bd7fa,
       normalMap: materials.curtainWall.normalMap,
-      normalScale: new THREE.Vector2(0.18, 0.18),
+      normalScale: new THREE.Vector2(0.14, 0.14),
       roughnessMap: materials.curtainWall.roughnessMap,
-      roughness: 0.10,
-      metalness: 0.24,
-      envMapIntensity: 1.45,
+      roughness: 0.07,
+      metalness: 0.28,
+      envMapIntensity: 1.85,
       transparent: true,
       opacity: 0.44,
     })
@@ -195,65 +201,66 @@ export function buildKinetixTower(
 
   const recessedCoreGlassMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x263b52,
+      color: 0x5288b5,
       map: materials.curtainWall.map,
       normalMap: materials.curtainWall.normalMap,
       roughnessMap: materials.curtainWall.roughnessMap,
       emissiveMap: materials.curtainWall.emissiveMap,
       emissive: new THREE.Color('#FFCA80'),
-      emissiveIntensity: 0.58,
-      roughness: 0.14,
-      metalness: 0.45,
-      envMapIntensity: 1.4,
+      emissiveIntensity: 0.18,
+      roughness: 0.10,
+      metalness: 0.52,
+      envMapIntensity: 1.75,
     })
   );
 
   const warmLobbyGlassMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0xffe4bd,
-      emissive: new THREE.Color('#FFBE66'),
-      emissiveIntensity: 0.85,
-      roughness: 0.14,
-      metalness: 0.24,
+      color: 0xdff2ff,
+      emissive: new THREE.Color('#FFCA78'),
+      emissiveIntensity: 0.32,
+      roughness: 0.10,
+      metalness: 0.34,
+      envMapIntensity: 1.65,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.90,
     })
   );
 
   const warmCoveLedMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0xfff0cc,
-      emissive: new THREE.Color('#FFC86B'),
-      emissiveIntensity: 1.65,
-      roughness: 0.2,
+      color: 0xfff5db,
+      emissive: new THREE.Color('#FFD98A'),
+      emissiveIntensity: 1.55,
+      roughness: 0.18,
       toneMapped: false,
     })
   );
 
   const poolCopingMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x252c36,
+      color: 0x2c3746,
       map: materials.concrete.map,
       normalMap: materials.concrete.normalMap,
       roughnessMap: materials.concrete.roughnessMap,
-      roughness: 0.42,
-      metalness: 0.16,
+      roughness: 0.36,
+      metalness: 0.18,
     })
   );
 
   const skyFoliageMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x3b7a57,
+      color: 0x358249,
       vertexColors: true,
-      roughness: 0.72,
+      roughness: 0.68,
       metalness: 0.02,
     })
   );
 
   const skyTrunkMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x624f3d,
-      roughness: 0.88,
+      color: 0x765f48,
+      roughness: 0.86,
     })
   );
 
@@ -326,34 +333,75 @@ export function buildKinetixTower(
   porteLed.position.set(0, 2.13, 4.15);
   group.add(porteLed);
 
-  // Waterfront CausticWaterGLSL reflection basin framed in honed travertine coping + granite promenade steps
-  const basinFrameGeo = registry.track(createBeveledSlabGeometry(10.4, 2.65, 0.28, 0.36, 0.03));
-  const basinFrame = new THREE.Mesh(basinFrameGeo, warmPlinthStoneMat);
-  basinFrame.position.set(0, 0.14, 6.28);
-  basinFrame.receiveShadow = true;
-  group.add(basinFrame);
+  // Elevated Riverfront Podium Shimmering Turquoise Infinity Sky-Pool + Cascading Glass Weir
+  const podiumPoolDeckGeo = registry.track(createSculptedWaveSlabGeometry(12.2, 3.85, 0.36, 0.65, 0.42, 0.12, 0.035));
+  const podiumPoolDeck = new THREE.Mesh(podiumPoolDeckGeo, travertineMat);
+  podiumPoolDeck.position.set(0, 1.08, 4.95);
+  podiumPoolDeck.castShadow = true;
+  podiumPoolDeck.receiveShadow = true;
+  group.add(podiumPoolDeck);
+
+  // Warm sunlit teak poolside lounge terrace flanking the elevated infinity pool
+  const teakDeckGeo = registry.track(createBeveledSlabGeometry(13.0, 2.25, 0.10, 0.42, 0.02));
+  const teakDeck = new THREE.Mesh(teakDeckGeo, smokedOakMat);
+  teakDeck.position.set(0, 1.24, 3.65);
+  teakDeck.receiveShadow = true;
+  group.add(teakDeck);
 
   const podiumCausticMat = createCausticWaterMaterial({
-    scale: 1.5,
-    poolDeepHex: '#0a5e85',
-    poolShallowHex: '#25a8cc',
-    causticColorHex: '#d8fbff',
-    causticIntensity: 1.55,
+    scale: 1.45,
+    poolDeepHex: '#006E9C',
+    poolShallowHex: '#18CBE3',
+    causticColorHex: '#E6FDFF',
+    causticIntensity: 1.85,
   });
   registry.track(podiumCausticMat);
   causticMaterials.push(podiumCausticMat);
 
-  const podiumPoolGeo = registry.track(new THREE.PlaneGeometry(9.75, 2.08, 12, 6));
+  // Upper cantilevered turquoise infinity lap pool right on the podium riverfront terrace!
+  const podiumPoolGeo = registry.track(new THREE.PlaneGeometry(10.8, 2.75, 16, 8));
   podiumPoolGeo.rotateX(-Math.PI / 2);
   const podiumPool = new THREE.Mesh(podiumPoolGeo, podiumCausticMat);
-  podiumPool.position.set(0, 0.315, 6.28);
+  podiumPool.position.set(0, 1.29, 5.18);
   group.add(podiumPool);
 
-  // Stepped waterfront granite promenade stairs flanking the reflection pool
+  // Luminous turquoise glass infinity weir edge & waterfall curtain spilling into lower reflection basin
+  const podiumWeirMat = registerClipped(
+    new THREE.MeshStandardMaterial({
+      color: 0x38d9f5,
+      emissive: new THREE.Color('#22C8E8'),
+      emissiveIntensity: 0.72,
+      roughness: 0.10,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.88,
+    })
+  );
+  const podiumWeirEdge = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(10.85, 0.84, 0.14)),
+    podiumWeirMat
+  );
+  podiumWeirEdge.position.set(0, 0.86, 6.56);
+  group.add(podiumWeirEdge);
+
+  // Lower tranquil boardwalk-level reflection basin catching the infinity cascade
+  const basinFrameGeo = registry.track(createBeveledSlabGeometry(12.6, 2.15, 0.26, 0.42, 0.03));
+  const basinFrame = new THREE.Mesh(basinFrameGeo, warmPlinthStoneMat);
+  basinFrame.position.set(0, 0.15, 6.85);
+  basinFrame.receiveShadow = true;
+  group.add(basinFrame);
+
+  const lowerPoolGeo = registry.track(new THREE.PlaneGeometry(11.6, 1.42, 14, 4));
+  lowerPoolGeo.rotateX(-Math.PI / 2);
+  const lowerPool = new THREE.Mesh(lowerPoolGeo, podiumCausticMat);
+  lowerPool.position.set(0, 0.305, 6.92);
+  group.add(lowerPool);
+
+  // Stepped white-travertine riverfront amphitheater stairs flanking the reflection pool
   for (let st = 0; st < 3; st += 1) {
-    const stepGeo = registry.track(new THREE.BoxGeometry(14.2 - st * 0.4, 0.16, 0.52));
-    const stepMesh = new THREE.Mesh(stepGeo, warmPlinthStoneMat);
-    stepMesh.position.set(0, 0.08 + st * 0.16, 7.28 - st * 0.36);
+    const stepGeo = registry.track(new THREE.BoxGeometry(14.8 - st * 0.45, 0.15, 0.48));
+    const stepMesh = new THREE.Mesh(stepGeo, travertineMat);
+    stepMesh.position.set(0, 0.08 + st * 0.15, 7.62 - st * 0.32);
     stepMesh.receiveShadow = true;
     group.add(stepMesh);
   }
@@ -445,8 +493,10 @@ export function buildKinetixTower(
   // TIER T1 (F04–F13): LOWER CURVED-CORNER SHAFT
   // =========================================================================
   const yF04 = floorToWorldY(4);
+  const yF12 = floorToWorldY(12);
   const yF14 = floorToWorldY(14);
   const yF15 = floorToWorldY(15);
+  const yF20 = floorToWorldY(20);
   const yF24 = floorToWorldY(24);
   const yF27 = floorToWorldY(27);
 
@@ -457,7 +507,7 @@ export function buildKinetixTower(
     floorCount: 10,
     seed: 108,
     occupancy: 0.72,
-    mullionHex: '#33291F',
+    mullionHex: '#4A5E75',
   });
 
   // =========================================================================
@@ -475,7 +525,7 @@ export function buildKinetixTower(
     occupancyRatio: 0.94,
     mullionWidth: 0.04,
     transomWidth: 0.035,
-    mullionColorHex: '#4A3928',
+    mullionColorHex: '#50647A',
   });
   registry.track(skyPavilionMat);
   parallaxMaterials.push(skyPavilionMat);
@@ -487,7 +537,7 @@ export function buildKinetixTower(
 
   // Slatted smoked-oak timber soffit lining the underside of F15 above the sky-garden notch
   const skySoffitGeo = registry.track(
-    createBeveledSlabGeometry(TOWER_WORLD_WIDTH * 0.97, TOWER_WORLD_DEPTH * 0.97, 0.10, 0.68, 0.02)
+    createSculptedWaveSlabGeometry(TOWER_WORLD_WIDTH * 0.99, TOWER_WORLD_DEPTH * 0.98, 0.10, 0.72, 0.62, 0.22, 0.02)
   );
   const skySoffit = new THREE.Mesh(skySoffitGeo, smokedOakMat);
   skySoffit.position.set(0, yF15 - 0.09, 0);
@@ -495,11 +545,13 @@ export function buildKinetixTower(
 
   // Warm recessed uplight cove band illuminating the sky-garden notch at dusk & night
   const skyGlowRingGeo = registry.track(
-    createPerimeterBalustradeGeometry(
-      TOWER_WORLD_WIDTH * 0.94,
-      TOWER_WORLD_DEPTH * 0.94,
+    createSculptedWaveBalustradeGeometry(
+      TOWER_WORLD_WIDTH * 0.96,
+      TOWER_WORLD_DEPTH * 0.96,
       0.06,
-      0.66,
+      0.70,
+      0.58,
+      0.20,
       0.06
     )
   );
@@ -530,25 +582,42 @@ export function buildKinetixTower(
   megaCols.instanceMatrix.needsUpdate = true;
   group.add(megaCols);
 
-  // Sculpted Botanical Sky-Garden Trees tucked inside the Level-14 recessed terrace (InstancedMesh!)
+  // =========================================================================
+  // LUSH MULTI-TIER BOTANICAL SKY-GARDENS AT LEVELS 12, 14, 20 & 28 (INSTANCED!)
+  // =========================================================================
   const { trunkGeo: skyTreeTrunkGeo, canopyGeo: skyTreeCanopyGeo } = createSaigonRainTreeGeometries();
-  registry.track(skyTreeTrunkGeo);
-  registry.track(skyTreeCanopyGeo);
-  const skyTreeSpots: Array<[number, number, number]> = [
-    [-2.05, 1.55, 0.34],
-    [-0.95, 1.72, 0.30],
-    [1.02, 1.68, 0.32],
-    [2.08, 1.52, 0.35],
-    [-2.12, -1.52, 0.32],
-    [2.10, -1.55, 0.33],
-    [2.32, 0.38, 0.28],
-    [-2.32, -0.35, 0.29],
+  const foliageClusterGeo = createSkyGardenFoliageClusterGeometry();
+  registry.trackMany([skyTreeTrunkGeo, skyTreeCanopyGeo, foliageClusterGeo]);
+
+  // Sculpted botanical sky-trees tucked cleanly inside Levels 12, 14, 20 & 28 curved sky-gardens
+  const skyTreeSpots: Array<[number, number, number, number]> = [
+    // Level 12 cantilevered curved sky-garden terrace corners
+    [-2.42, yF12 + 0.08, 2.02, 0.28],
+    [2.42, yF12 + 0.08, 2.00, 0.29],
+    // Level 14 double-height botanical notch
+    [-2.18, yF14 + 0.08, 1.82, 0.34],
+    [-0.95, yF14 + 0.08, 2.08, 0.30],
+    [0.98, yF14 + 0.08, 2.06, 0.31],
+    [2.20, yF14 + 0.08, 1.78, 0.34],
+    [-2.12, yF14 + 0.08, -1.52, 0.30],
+    [2.10, yF14 + 0.08, -1.52, 0.30],
+    [2.42, yF14 + 0.08, 0.35, 0.28],
+    [-2.42, yF14 + 0.08, -0.35, 0.28],
+    // Level 20 cantilevered curved sky-garden terrace corners
+    [-2.24, yF20 + 0.08, 1.92, 0.28],
+    [2.26, yF20 + 0.08, 1.90, 0.29],
+    [2.40, yF20 + 0.08, 0.42, 0.26],
+    // Level 28 crown rooftop sky-garden terrace (flanking infinity pool & cantilevered helipad)
+    [-2.08, TOWER_CROWN_ROOF_Y + 0.14, 1.48, 0.30],
+    [-2.15, TOWER_CROWN_ROOF_Y + 0.14, -0.35, 0.28],
+    [-1.18, TOWER_CROWN_ROOF_Y + 0.14, -1.55, 0.28],
   ];
+
+  const dummy = new THREE.Object3D();
   const skyTrunks = new THREE.InstancedMesh(skyTreeTrunkGeo, skyTrunkMat, skyTreeSpots.length);
   const skyCanopies = new THREE.InstancedMesh(skyTreeCanopyGeo, skyFoliageMat, skyTreeSpots.length);
-  const dummy = new THREE.Object3D();
-  skyTreeSpots.forEach(([sx, sz, sc], idx) => {
-    dummy.position.set(sx, yF14 + 0.08, sz);
+  skyTreeSpots.forEach(([sx, sy, sz, sc], idx) => {
+    dummy.position.set(sx, sy, sz);
     dummy.rotation.set(0, idx * 1.15, 0);
     dummy.scale.setScalar(sc);
     dummy.updateMatrix();
@@ -559,8 +628,49 @@ export function buildKinetixTower(
   skyCanopies.instanceMatrix.needsUpdate = true;
   group.add(skyTrunks, skyCanopies);
 
+  // Lush cascading curved-balcony planter greenery tucked cleanly INSIDE the curved glass balustrades
+  // at Levels 12, 14, 20 & 28 (refined botanical accents — zero oversized protruding rings!)
+  const skyGardenBands: Array<{ y: number; scale: number; flareZ: number }> = [
+    { y: yF12 + 0.08, scale: 1.03, flareZ: 0.50 },
+    { y: yF14 + 0.08, scale: 0.96, flareZ: 0.44 },
+    { y: yF20 + 0.08, scale: 0.99, flareZ: 0.46 },
+    { y: TOWER_CROWN_ROOF_Y + 0.14, scale: 0.88, flareZ: 0.36 },
+  ];
+  const foliageSpecs: Array<[number, number, number, number, number]> = [];
+  for (const band of skyGardenBands) {
+    const hw = (TOWER_WORLD_WIDTH * band.scale) / 2;
+    const hd = (TOWER_WORLD_DEPTH * band.scale) / 2;
+    // Tucked inside curved South riverfront terrace planter trough
+    for (let k = -4; k <= 4; k += 1) {
+      const frac = k / 4;
+      const fx = frac * (hw * 0.90);
+      const archZ = hd + band.flareZ * (1 - frac * frac * 0.78);
+      foliageSpecs.push([fx, band.y, archZ, 0.56 + (Math.abs(k) % 2) * 0.11, k * 0.85]);
+    }
+    // East & West lush curved terrace corner accents
+    for (const side of [-1, 1]) {
+      for (const zf of [-0.35, 0.25, 0.72]) {
+        foliageSpecs.push([side * (hw - 0.04), band.y, zf * hd, 0.52, side + zf * 2.1]);
+      }
+    }
+  }
+  const skyPlanterGreenery = new THREE.InstancedMesh(
+    foliageClusterGeo,
+    skyFoliageMat,
+    foliageSpecs.length
+  );
+  foliageSpecs.forEach(([fx, fy, fz, sc, rot], idx) => {
+    dummy.position.set(fx, fy, fz);
+    dummy.rotation.set(0, rot, 0);
+    dummy.scale.set(sc * 1.15, sc * 0.78, sc * 0.95);
+    dummy.updateMatrix();
+    skyPlanterGreenery.setMatrixAt(idx, dummy.matrix);
+  });
+  skyPlanterGreenery.instanceMatrix.needsUpdate = true;
+  group.add(skyPlanterGreenery);
+
   // =========================================================================
-  // TIER T3 (F15–F23): TAPERED MID-TOWER W/ STEPPED WEST BRISE-SOLEIL FINS
+  // TIER T3 (F15–F23): TAPERED MID-TOWER W/ SCULPTURAL CHAMPAGNE-TITANIUM DIAGRID
   // =========================================================================
   mountSculptedShaftTier({
     yBottom: yF15,
@@ -569,29 +679,14 @@ export function buildKinetixTower(
     floorCount: 9,
     seed: 215,
     occupancy: 0.76,
-    mullionHex: '#31261D',
+    mullionHex: '#465A72',
   });
 
-  // Stepped West Solar Brise-Soleil Angled Bronze Louvre Fins (catching 17:15 golden sun!)
-  const westFinGeo = registry.track(createFlutedBronzeFinGeometry(0.08, yF24 - yF15, 0.32));
-  const westLouvreCount = 12;
-  const westLouvres = new THREE.InstancedMesh(westFinGeo, flutedBronzeMat, westLouvreCount);
-  westLouvres.castShadow = true;
   const midHalfW = (TOWER_WORLD_WIDTH * 0.95) / 2;
   const midHalfD = (TOWER_WORLD_DEPTH * 0.95) / 2;
-  for (let i = 0; i < westLouvreCount; i += 1) {
-    const zFrac = -0.78 + (i / (westLouvreCount - 1)) * 1.56;
-    dummy.position.set(-(midHalfW + 0.14), (yF15 + yF24) / 2, zFrac * midHalfD);
-    dummy.rotation.set(0, 0.32, 0); // Angled to catch low western golden sun!
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    westLouvres.setMatrixAt(i, dummy.matrix);
-  }
-  westLouvres.instanceMatrix.needsUpdate = true;
-  group.add(westLouvres);
 
   // =========================================================================
-  // TIER T4 (F24–F28): SETBACK SKY-VILLA TERRACE + OBSIDIAN PENTHOUSE CROWN
+  // TIER T4 (F24–F28): SETBACK SKY-VILLA TERRACE + PENTHOUSE CROWN
   // =========================================================================
   mountSculptedShaftTier({
     yBottom: yF24,
@@ -600,14 +695,14 @@ export function buildKinetixTower(
     floorCount: 5,
     seed: 328,
     occupancy: 0.86,
-    mullionHex: '#1F222A',
+    mullionHex: '#3A4C63',
   });
 
-  // Obsidian Penthouse F27–F28 Sculpted Dark-Bronze Corner Framing Piers
+  // Penthouse F27–F28 Sculpted Brushed-Titanium Corner Framing Piers
   const crownW = TOWER_WORLD_WIDTH * 0.84;
   const crownD = TOWER_WORLD_DEPTH * 0.84;
   const phH = TOWER_CROWN_ROOF_Y - yF27;
-  const phPierGeo = registry.track(createFlutedBronzeFinGeometry(0.15, phH + 0.24, 0.16));
+  const phPierGeo = registry.track(createFlutedBronzeFinGeometry(0.14, phH + 0.24, 0.16));
   const phPiers = new THREE.InstancedMesh(phPierGeo, obsidianBronzeMat, 8);
   const phCoords: Array<[number, number]> = [
     [-crownW / 2 - 0.04, crownD / 2 + 0.04],
@@ -627,28 +722,32 @@ export function buildKinetixTower(
   group.add(phPiers);
 
   // =========================================================================
-  // INSTANCED CANTILEVERED TRAVERTINE SLABS + RECESSED GLASS BALUSTRADES + BRONZE HANDRAILS
-  // (Floors F04..F28 + Rooftop Cap = 26 slabs in just 3 draw calls total!)
+  // SWEEPING ZAHA HADID CANTILEVERED CURVED WAVE SLABS + GLASS BALUSTRADES + TITANIUM HANDRAILS
+  // Expressive cantilevered sky-garden terraces at Levels 12, 14, 20, 24 & 28!
   // =========================================================================
   const unitSlabGeo = registry.track(
-    createBeveledSlabGeometry(TOWER_WORLD_WIDTH + 0.36, TOWER_WORLD_DEPTH + 0.36, 0.13, 0.72, 0.028)
+    createSculptedWaveSlabGeometry(TOWER_WORLD_WIDTH + 0.42, TOWER_WORLD_DEPTH + 0.40, 0.135, 0.78, 0.62, 0.24, 0.028)
   );
   const unitBalustradeGeo = registry.track(
-    createPerimeterBalustradeGeometry(
-      TOWER_WORLD_WIDTH + 0.26,
-      TOWER_WORLD_DEPTH + 0.26,
+    createSculptedWaveBalustradeGeometry(
+      TOWER_WORLD_WIDTH + 0.30,
+      TOWER_WORLD_DEPTH + 0.28,
       0.24,
-      0.70,
-      0.04
+      0.75,
+      0.58,
+      0.21,
+      0.042
     )
   );
   const unitHandrailGeo = registry.track(
-    createPerimeterBalustradeGeometry(
-      TOWER_WORLD_WIDTH + 0.29,
-      TOWER_WORLD_DEPTH + 0.29,
+    createSculptedWaveBalustradeGeometry(
+      TOWER_WORLD_WIDTH + 0.33,
+      TOWER_WORLD_DEPTH + 0.31,
       0.036,
-      0.71,
-      0.055
+      0.76,
+      0.59,
+      0.22,
+      0.056
     )
   );
 
@@ -674,11 +773,23 @@ export function buildKinetixTower(
   floorNumbers.forEach((f, idx) => {
     const y = floorToWorldY(f);
     const baseScale = getFloorFootprintScale(f);
-    // Expressive cantilever boost at Sky-Garden F14, Setback Sky-Villa F24, and Penthouse F28
-    const cantileverBoost = f === 14 || f === 24 || f === 28 ? 1.055 : 1.0;
-    const sx = baseScale * cantileverBoost;
-    const sz = baseScale * cantileverBoost;
-    const sy = f === 14 || f === 24 ? 1.45 : 1.0;
+    // Subtle organic wave undulation across floors + dramatic cantilevered curved sky-gardens at F12, F14, F20, F24, F28!
+    const organicWave = 1.0 + Math.sin((f - 4) * 0.55) * 0.032;
+    const skyGardenBoost =
+      f === 12
+        ? 1.15
+        : f === 14
+          ? 1.16
+          : f === 20
+            ? 1.16
+            : f === 24
+              ? 1.14
+              : f === 28
+                ? 1.16
+                : organicWave;
+    const sx = baseScale * skyGardenBoost;
+    const sz = baseScale * (f === 12 || f === 14 || f === 20 || f === 28 ? skyGardenBoost * 1.04 : skyGardenBoost);
+    const sy = f === 12 || f === 14 || f === 20 || f === 24 || f === 28 ? 1.55 : 1.0;
 
     dummy.position.set(0, y, 0);
     dummy.rotation.set(0, 0, 0);
@@ -697,10 +808,10 @@ export function buildKinetixTower(
     handrailInstanced.setMatrixAt(idx, dummy.matrix);
   });
 
-  // Rooftop crown slab cap (index = floorNumbers.length)
+  // Expressive cantilevered Level-28 rooftop crown sky-terrace cap (index = floorNumbers.length)
   dummy.position.set(0, TOWER_CROWN_ROOF_Y, 0);
   dummy.rotation.set(0, 0, 0);
-  dummy.scale.set(0.87, 1.65, 0.87);
+  dummy.scale.set(1.01, 1.75, 1.05);
   dummy.updateMatrix();
   slabInstanced.setMatrixAt(floorNumbers.length, dummy.matrix);
 
@@ -710,31 +821,69 @@ export function buildKinetixTower(
   group.add(slabInstanced, balustradeInstanced, handrailInstanced);
 
   // =========================================================================
-  // INSTANCED VERTICAL FLUTED BRONZE ARCHITECTURAL FINS (T1 & T3 — 1 DRAW CALL!)
+  // BRUSHED CHAMPAGNE-TITANIUM VERTICAL FINS & ARCHITECTURAL DIAGRID EXOSKELETON
+  // (Single InstancedMesh draw call across T1, T3 & T4!)
   // =========================================================================
-  const finUnitGeo = registry.track(createFlutedBronzeFinGeometry(0.11, 1.0, 0.16));
-  const finSpecs: Array<[number, number, number, number]> = [];
-  // Lower shaft T1 rhythmic facade fins
-  const t1H = yF14 - yF04;
-  const t1MidY = (yF04 + yF14) / 2;
-  for (const fx of [-2.05, -1.02, 0.0, 1.02, 2.05]) {
-    finSpecs.push([fx, t1MidY, TOWER_WORLD_DEPTH / 2 + 0.08, t1H]);
-    finSpecs.push([fx, t1MidY, -(TOWER_WORLD_DEPTH / 2 + 0.08), t1H]);
-  }
-  for (const fz of [-1.25, 0.0, 1.25]) {
-    finSpecs.push([TOWER_WORLD_WIDTH / 2 + 0.08, t1MidY, fz, t1H]);
-    finSpecs.push([-(TOWER_WORLD_WIDTH / 2 + 0.08), t1MidY, fz, t1H]);
-  }
-  // Tapered mid-tower T3 rhythmic fins (N/S/E; West has the angled brise-soleil!)
-  const t3H = yF24 - yF15;
-  const t3MidY = (yF15 + yF24) / 2;
-  for (const fx of [-1.92, -0.96, 0.0, 0.96, 1.92]) {
-    finSpecs.push([fx, t3MidY, midHalfD + 0.07, t3H]);
-    finSpecs.push([fx, t3MidY, -(midHalfD + 0.07), t3H]);
-  }
-  for (const fz of [-1.18, 0.0, 1.18]) {
-    finSpecs.push([midHalfW + 0.07, t3MidY, fz, t3H]);
-  }
+  const finUnitGeo = registry.track(createFlutedBronzeFinGeometry(0.10, 1.0, 0.14));
+  const finSpecs: Array<{ pos: [number, number, number]; dir: [number, number, number]; len: number }> = [];
+  const pushSegment = (a: [number, number, number], b: [number, number, number]) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const dz = b[2] - a[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.05) return;
+    finSpecs.push({
+      pos: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
+      dir: [dx / len, dy / len, dz / len],
+      len,
+    });
+  };
+
+  // Vertical slender champagne-titanium architectural fins on T1, T3, T4
+  const addVerticalFaceFins = (y0: number, y1: number, hw: number, hd: number) => {
+    for (const fx of [-hw * 0.72, -hw * 0.36, 0, hw * 0.36, hw * 0.72]) {
+      pushSegment([fx, y0, hd + 0.08], [fx, y1, hd + 0.08]);
+      pushSegment([fx, y0, -(hd + 0.08)], [fx, y1, -(hd + 0.08)]);
+    }
+    for (const fz of [-hd * 0.56, 0, hd * 0.56]) {
+      pushSegment([hw + 0.08, y0, fz], [hw + 0.08, y1, fz]);
+      pushSegment([-(hw + 0.08), y0, fz], [-(hw + 0.08), y1, fz]);
+    }
+  };
+  addVerticalFaceFins(yF04, yF14, TOWER_WORLD_WIDTH / 2, TOWER_WORLD_DEPTH / 2);
+  addVerticalFaceFins(yF15, yF24, midHalfW, midHalfD);
+  addVerticalFaceFins(yF24, TOWER_CROWN_ROOF_Y, crownW / 2, crownD / 2);
+
+  // Sculptural intersecting Foster+Partners Champagne-Titanium Diagrid X-Bracing on South, East & West facades!
+  const addDiagridTier = (y0: number, y1: number, hw: number, hd: number, baysY: number) => {
+    const stepY = (y1 - y0) / baysY;
+    const xs = [-hw * 0.74, -hw * 0.25, hw * 0.25, hw * 0.74];
+    for (let by = 0; by < baysY; by += 1) {
+      const ya = y0 + by * stepY;
+      const yb = ya + stepY;
+      // Front (+Z) & Back (-Z) sweeping champagne-titanium diagrid diamonds
+      for (let i = 0; i < xs.length - 1; i += 1) {
+        const xL = xs[i];
+        const xR = xs[i + 1];
+        const zFront = hd + 0.14;
+        pushSegment([xL, ya, zFront], [xR, yb, zFront]);
+        pushSegment([xR, ya, zFront], [xL, yb, zFront]);
+        pushSegment([xL, ya, -zFront], [xR, yb, -zFront]);
+      }
+      // East (+X) & West (-X) sleek diagrid ribs
+      const zPts = [-hd * 0.62, 0, hd * 0.62];
+      for (let j = 0; j < zPts.length - 1; j += 1) {
+        const xSide = hw + 0.13;
+        pushSegment([xSide, ya, zPts[j]], [xSide, yb, zPts[j + 1]]);
+        pushSegment([xSide, ya, zPts[j + 1]], [xSide, yb, zPts[j]]);
+        pushSegment([-xSide, ya, zPts[j]], [-xSide, yb, zPts[j + 1]]);
+        pushSegment([-xSide, ya, zPts[j + 1]], [-xSide, yb, zPts[j]]);
+      }
+    }
+  };
+  addDiagridTier(yF04, yF14, TOWER_WORLD_WIDTH / 2, TOWER_WORLD_DEPTH / 2, 2);
+  addDiagridTier(yF15, yF24, midHalfW, midHalfD, 2);
+  addDiagridTier(yF24, TOWER_CROWN_ROOF_Y, crownW / 2, crownD / 2, 1);
 
   const flutedFinsInstanced = new THREE.InstancedMesh(
     finUnitGeo,
@@ -742,10 +891,15 @@ export function buildKinetixTower(
     finSpecs.length
   );
   flutedFinsInstanced.castShadow = true;
-  finSpecs.forEach(([x, y, z, h], idx) => {
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, h, 1);
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const segDir = new THREE.Vector3();
+  const segQuat = new THREE.Quaternion();
+  finSpecs.forEach((spec, idx) => {
+    segDir.set(spec.dir[0], spec.dir[1], spec.dir[2]).normalize();
+    segQuat.setFromUnitVectors(upVec, segDir);
+    dummy.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+    dummy.quaternion.copy(segQuat);
+    dummy.scale.set(1, spec.len, 1);
     dummy.updateMatrix();
     flutedFinsInstanced.setMatrixAt(idx, dummy.matrix);
   });
@@ -753,61 +907,129 @@ export function buildKinetixTower(
   group.add(flutedFinsInstanced);
 
   // =========================================================================
-  // ROOFTOP CANTILEVERED CAUSTIC INFINITY POOL + ILLUMINATED ARCHED BRONZE CROWN
+  // LEVEL-28 CROWN: CANTILEVERED TURQUOISE INFINITY SKY-POOL, GLOWING ARCH & ILLUMINATED HELIPAD
   // =========================================================================
-  const roofPoolDeckGeo = registry.track(createBeveledSlabGeometry(4.35, 2.05, 0.24, 0.28, 0.03));
+  const roofPoolDeckGeo = registry.track(createSculptedWaveSlabGeometry(4.95, 2.25, 0.24, 0.42, 0.36, 0.10, 0.03));
   const roofPoolDeck = new THREE.Mesh(roofPoolDeckGeo, poolCopingMat);
-  roofPoolDeck.position.set(0, TOWER_CROWN_ROOF_Y + 0.20, 0.72);
+  roofPoolDeck.position.set(-0.22, TOWER_CROWN_ROOF_Y + 0.20, 0.96);
   roofPoolDeck.castShadow = true;
 
   const roofCausticMat = createCausticWaterMaterial({
-    scale: 1.8,
-    poolDeepHex: '#074c72',
-    poolShallowHex: '#1aa6cc',
-    causticColorHex: '#bdf6ff',
-    causticIntensity: 1.25,
+    scale: 1.75,
+    poolDeepHex: '#006896',
+    poolShallowHex: '#18CCE6',
+    causticColorHex: '#E4FCFF',
+    causticIntensity: 1.75,
   });
   registry.track(roofCausticMat);
   causticMaterials.push(roofCausticMat);
 
-  const roofPoolWaterGeo = registry.track(new THREE.PlaneGeometry(3.88, 1.58, 14, 6));
+  const roofPoolWaterGeo = registry.track(new THREE.PlaneGeometry(4.45, 1.78, 14, 6));
   roofPoolWaterGeo.rotateX(-Math.PI / 2);
   const roofPoolWater = new THREE.Mesh(roofPoolWaterGeo, roofCausticMat);
-  roofPoolWater.position.set(0, TOWER_CROWN_ROOF_Y + 0.335, 0.72);
-  group.add(roofPoolWater);
+  roofPoolWater.position.set(-0.22, TOWER_CROWN_ROOF_Y + 0.335, 0.98);
 
-  // Backlit turquoise-gold water infinity weir strip at front edge of rooftop pool
+  // Backlit glowing turquoise acrylic glass infinity weir at the front cantilever of the crown pool
   const roofWeirMat = registerClipped(
     new THREE.MeshStandardMaterial({
-      color: 0x7dd3fc,
-      emissive: new THREE.Color('#38BDF8'),
-      emissiveIntensity: 1.5,
-      roughness: 0.15,
+      color: 0x67e8f9,
+      emissive: new THREE.Color('#22D3EE'),
+      emissiveIntensity: 1.45,
+      roughness: 0.12,
       toneMapped: false,
     })
   );
-  const roofWeirGeo = registry.track(new THREE.BoxGeometry(3.92, 0.08, 0.08));
+  const roofWeirGeo = registry.track(new THREE.BoxGeometry(4.52, 0.22, 0.10));
   const roofWeir = new THREE.Mesh(roofWeirGeo, roofWeirMat);
-  roofWeir.position.set(0, TOWER_CROWN_ROOF_Y + 0.28, 1.56);
-  group.add(roofWeir);
+  roofWeir.position.set(-0.22, TOWER_CROWN_ROOF_Y + 0.25, 1.94);
 
-  // Sculpted Illuminated Arched Champagne-Bronze Portal Crown (slender museum-grade proportions)
-  const portalArchGeo = registry.track(createCrownPortalArchGeometry(4.55, 1.85, 0.20, 0.30));
+  // Sculpted Twin-Ribbon Illuminated Champagne-Titanium Crown Arch (Zaha Hadid signature silhouette!)
+  const portalArchGeo = registry.track(createCrownPortalArchGeometry(5.15, 2.35, 0.22, 0.34));
   const portalArch = new THREE.Mesh(portalArchGeo, flutedBronzeMat);
-  portalArch.position.set(0, TOWER_CROWN_ROOF_Y + 0.14, -0.52);
+  portalArch.position.set(0, TOWER_CROWN_ROOF_Y + 0.14, -0.45);
   portalArch.castShadow = true;
-  group.add(portalArch);
 
-  const portalGlowGeo = registry.track(createCrownPortalArchGeometry(4.22, 1.68, 0.075, 0.14));
+  const portalSecondaryGeo = registry.track(createCrownPortalArchGeometry(4.35, 1.92, 0.14, 0.24));
+  const portalSecondary = new THREE.Mesh(portalSecondaryGeo, flutedBronzeMat);
+  portalSecondary.position.set(0, TOWER_CROWN_ROOF_Y + 0.14, 0.18);
+  portalSecondary.rotation.x = 0.12;
+  portalSecondary.castShadow = true;
+
+  const portalGlowGeo = registry.track(createCrownPortalArchGeometry(4.82, 2.16, 0.08, 0.16));
   const portalGlow = new THREE.Mesh(portalGlowGeo, warmCoveLedMat);
-  portalGlow.position.set(0, TOWER_CROWN_ROOF_Y + 0.14, -0.52);
-  group.add(portalGlow);
+  portalGlow.position.set(0, TOWER_CROWN_ROOF_Y + 0.14, -0.45);
 
-  // Slender bronze lightning/aviation spire + red obstruction beacon
-  const spireGeo = registry.track(new THREE.CylinderGeometry(0.022, 0.07, 2.0, 8));
+  // Illuminated Cantilevered Circular Rooftop Helipad protruding gracefully on East-SE Crown Wing!
+  const helipadGroup = new THREE.Group();
+  helipadGroup.position.set(2.92, TOWER_CROWN_ROOF_Y + 0.48, 0.35);
+
+  const heliPadBase = new THREE.Mesh(
+    registry.track(new THREE.CylinderGeometry(1.24, 1.10, 0.18, 24)),
+    poolCopingMat
+  );
+  heliPadBase.castShadow = true;
+
+  const heliRim = new THREE.Mesh(
+    registry.track(new THREE.TorusGeometry(1.22, 0.055, 8, 28)),
+    flutedBronzeMat
+  );
+  heliRim.rotation.x = Math.PI / 2;
+  heliRim.position.y = 0.06;
+
+  const heliRingMat = registerClipped(
+    new THREE.MeshStandardMaterial({
+      color: 0xfff8e6,
+      emissive: new THREE.Color('#FFE299'),
+      emissiveIntensity: 1.6,
+      roughness: 0.2,
+      toneMapped: false,
+    })
+  );
+  const heliAimRing = new THREE.Mesh(
+    registry.track(new THREE.RingGeometry(0.76, 0.90, 24)),
+    heliRingMat
+  );
+  heliAimRing.rotation.x = -Math.PI / 2;
+  heliAimRing.position.y = 0.098;
+
+  // Crisp glowing 'H' helipad emblem (3 thin bars)
+  const hBarL = new THREE.Mesh(registry.track(new THREE.BoxGeometry(0.12, 0.02, 0.72)), heliRingMat);
+  hBarL.position.set(-0.24, 0.10, 0);
+  const hBarR = new THREE.Mesh(registry.track(new THREE.BoxGeometry(0.12, 0.02, 0.72)), heliRingMat);
+  hBarR.position.set(0.24, 0.10, 0);
+  const hBarC = new THREE.Mesh(registry.track(new THREE.BoxGeometry(0.48, 0.02, 0.12)), heliRingMat);
+  hBarC.position.set(0, 0.10, 0);
+
+  // Cantilever champagne-titanium structural under-truss anchoring helipad cleanly to crown shaft
+  const heliStrutA = new THREE.Mesh(registry.track(new THREE.CylinderGeometry(0.065, 0.085, 1.95, 8)), flutedBronzeMat);
+  heliStrutA.position.set(-0.78, -0.58, 0.30);
+  heliStrutA.rotation.z = -0.78;
+  const heliStrutB = new THREE.Mesh(registry.track(new THREE.CylinderGeometry(0.065, 0.085, 1.95, 8)), flutedBronzeMat);
+  heliStrutB.position.set(-0.78, -0.58, -0.30);
+  heliStrutB.rotation.z = -0.78;
+
+  // 8 Perimeter Emerald-Gold Helipad Guide Lights (InstancedMesh)
+  const heliLightGeo = registry.track(new THREE.SphereGeometry(0.058, 6, 5));
+  const heliLightMat = registerClipped(
+    new THREE.MeshBasicMaterial({ color: 0x34d399, toneMapped: false })
+  );
+  const heliLights = new THREE.InstancedMesh(heliLightGeo, heliLightMat, 8);
+  for (let i = 0; i < 8; i += 1) {
+    const ang = (i / 8) * Math.PI * 2;
+    dummy.position.set(Math.cos(ang) * 1.18, 0.11, Math.sin(ang) * 1.18);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    heliLights.setMatrixAt(i, dummy.matrix);
+  }
+  heliLights.instanceMatrix.needsUpdate = true;
+
+  helipadGroup.add(heliPadBase, heliRim, heliAimRing, hBarL, hBarR, hBarC, heliStrutA, heliStrutB, heliLights);
+
+  // Slender champagne-titanium lightning/aviation spire + red obstruction beacon
+  const spireGeo = registry.track(new THREE.CylinderGeometry(0.022, 0.075, 2.1, 8));
   const spireMesh = new THREE.Mesh(spireGeo, flutedBronzeMat);
-  spireMesh.position.set(0, TOWER_CROWN_ROOF_Y + 2.85, -0.52);
-  group.add(spireMesh);
+  spireMesh.position.set(0, TOWER_CROWN_ROOF_Y + 3.45, -0.45);
 
   const beaconMat = registerClipped(
     new THREE.MeshStandardMaterial({
@@ -818,9 +1040,9 @@ export function buildKinetixTower(
     })
   );
   const beaconMesh = new THREE.Mesh(registry.track(new THREE.SphereGeometry(0.10, 10, 8)), beaconMat);
-  beaconMesh.position.set(0, TOWER_CROWN_ROOF_Y + 3.88, -0.52);
+  beaconMesh.position.set(0, TOWER_CROWN_ROOF_Y + 4.52, -0.45);
 
-  // Group rooftop crown assembly so Cutaway mode cleanly hides rooftop infinity pool & portal arch!
+  // Group rooftop crown assembly so Cutaway mode cleanly hides rooftop infinity pool, arch & helipad!
   const rooftopCrownGroup = new THREE.Group();
   rooftopCrownGroup.name = 'kinetix-rooftop-crown';
   rooftopCrownGroup.add(
@@ -828,7 +1050,9 @@ export function buildKinetixTower(
     roofPoolWater,
     roofWeir,
     portalArch,
+    portalSecondary,
     portalGlow,
+    helipadGroup,
     spireMesh,
     beaconMesh
   );
@@ -917,17 +1141,17 @@ export function buildKinetixTower(
     return { mesh, mat: m };
   });
 
-  // Optical HDR glow anchors on the tower (for native single-pass SwiftShader parity!)
+  // Optical HDR glow anchors on the tower (ignites richly at Golden Hour & Night; subtle in daylight)
   const opticalHaloAnchors: Array<{
     position: [number, number, number];
     scale: number;
     colorHex: string;
   }> = [
-    { position: [0, TOWER_CROWN_ROOF_Y + 4.44, -0.52], scale: 1.25, colorHex: '#FF3B3B' },
-    { position: [0, TOWER_CROWN_ROOF_Y + 2.15, -0.52], scale: 3.8, colorHex: '#FFD27A' },
-    { position: [-1.85, yF14 + 0.52, 1.95], scale: 2.2, colorHex: '#FFBD66' },
-    { position: [1.85, yF14 + 0.52, 1.95], scale: 2.2, colorHex: '#FFBD66' },
-    { position: [0, 2.08, 4.4], scale: 3.1, colorHex: '#FFCC7A' },
+    { position: [0, TOWER_CROWN_ROOF_Y + 4.52, -0.45], scale: 1.15, colorHex: '#FF3B3B' },
+    { position: [0, TOWER_CROWN_ROOF_Y + 2.38, -0.45], scale: 3.4, colorHex: '#FFD985' },
+    { position: [-2.05, yF14 + 0.52, 2.25], scale: 2.0, colorHex: '#FFBD66' },
+    { position: [2.05, yF14 + 0.52, 2.25], scale: 2.0, colorHex: '#FFBD66' },
+    { position: [0, 2.18, 4.4], scale: 2.8, colorHex: '#FFCC7A' },
   ];
 
   let activeCutY: number | null = null;
@@ -947,10 +1171,18 @@ export function buildKinetixTower(
         updateCausticWaterUniforms(cm, kitAtmo, timeSec);
       }
       const glow = saigonAtmo.interiorGlowFactor;
-      recessedCoreGlassMat.emissiveIntensity = 0.25 + glow * 0.95;
-      warmLobbyGlassMat.emissiveIntensity = 0.45 + glow * 1.15;
-      warmCoveLedMat.emissiveIntensity = 0.85 + glow * 1.35;
-      roofWeirMat.emissiveIntensity = 0.8 + glow * 1.2;
+      const night = saigonAtmo.nightFactor;
+      const dayEnv = 1.0 - night * 0.72;
+      travertineMat.envMapIntensity = 1.12 * dayEnv;
+      warmPlinthStoneMat.envMapIntensity = 1.08 * dayEnv;
+      flutedBronzeMat.envMapIntensity = 1.55 * (0.42 + 0.58 * dayEnv);
+      obsidianBronzeMat.envMapIntensity = 1.50 * (0.35 + 0.65 * dayEnv);
+      cornerLoggiaGlassMat.envMapIntensity = 1.80 * (0.28 + 0.72 * dayEnv);
+      recessedCoreGlassMat.envMapIntensity = 1.75 * (0.22 + 0.78 * dayEnv);
+      recessedCoreGlassMat.emissiveIntensity = 0.08 + glow * 0.95 + night * 0.45;
+      warmLobbyGlassMat.emissiveIntensity = 0.28 + glow * 1.25;
+      warmCoveLedMat.emissiveIntensity = 0.72 + glow * 1.45;
+      roofWeirMat.emissiveIntensity = 0.78 + glow * 1.25;
       beaconMat.emissiveIntensity = (1.1 + glow * 1.8) * (0.65 + 0.35 * Math.sin(timeSec * 3.8));
       selectedBladeMat.uniforms.uTime.value = timeSec;
       hoverBladeMat.uniforms.uTime.value = timeSec;

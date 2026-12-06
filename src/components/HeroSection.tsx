@@ -53,6 +53,7 @@ export interface HeroSectionProps {
 
 const LIGHTING_PRESETS = [
   { id: 'dawn', hours: 6.0, labelEn: 'Dawn', labelVi: 'Bình Minh' },
+  { id: 'azure', hours: 9.5, labelEn: 'Azure', labelVi: 'Sáng Xanh' },
   { id: 'noon', hours: 12.5, labelEn: 'Noon', labelVi: 'Trưa' },
   { id: 'golden', hours: 17.25, labelEn: 'Golden', labelVi: 'Hoàng Hôn' },
   { id: 'night', hours: 20.5, labelEn: 'Night', labelVi: 'Đêm Q.1' },

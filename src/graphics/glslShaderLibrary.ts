@@ -93,15 +93,15 @@ export const WATER_FRESNEL_FRAGMENT_SHADER = /* glsl */ `
     return v * 1.3333;
   }
 
-  // 4-octave Gerstner wave height + FBM micro-ripple field
+  // 4-octave Gerstner wave height + crisp sunlit capillary FBM ripple field
   float evaluateWaveHeight(vec2 xz, float t) {
     vec2 p = xz * uWaveScale;
     float h = 0.0;
-    h += sin(dot(p, vec2(0.84, 0.54)) * 1.4 + t * 1.45) * 0.28;
-    h += sin(dot(p, vec2(-0.52, 0.85)) * 2.3 - t * 1.85) * 0.19;
-    h += sin(dot(p, vec2(0.28, -0.96)) * 4.1 + t * 2.45) * 0.11;
-    h += sin(dot(p, vec2(-0.91, -0.41)) * 6.8 - t * 3.10) * 0.06;
-    h += (fbm3(p * 2.6 + vec2(t * 0.35, -t * 0.28)) - 0.5) * 0.18;
+    h += sin(dot(p, vec2(0.84, 0.54)) * 1.55 + t * 1.45) * 0.32;
+    h += sin(dot(p, vec2(-0.52, 0.85)) * 2.65 - t * 1.90) * 0.22;
+    h += sin(dot(p, vec2(0.28, -0.96)) * 4.80 + t * 2.55) * 0.14;
+    h += sin(dot(p, vec2(-0.91, -0.41)) * 8.40 - t * 3.30) * 0.085;
+    h += (fbm3(p * 3.8 + vec2(t * 0.42, -t * 0.34)) - 0.5) * 0.24;
     return h;
   }
 
@@ -142,29 +142,31 @@ export const WATER_FRESNEL_FRAGMENT_SHADER = /* glsl */ `
         // Local coordinates: along > 0 is behind the boat stern
         float along = -(rel.x * c + rel.y * s);
         float across = -rel.x * s + rel.y * c;
-        if (along > 0.0 && along < 42.0) {
-          float wedgeHalf = 0.85 + along * 0.353; // ~19.47 deg Kelvin half-angle
+        if (along > -1.4 && along < 44.0) {
+          float clampedAlong = max(along, 0.0);
+          float wedgeHalf = 0.55 + clampedAlong * 0.355; // ~19.47 deg Kelvin half-angle
           float armDist = abs(abs(across) - wedgeHalf);
-          float decay = exp(-along * 0.065) * boat.w;
-          float crest = exp(-armDist * armDist * 0.95) * decay;
-          float ripple = sin(along * 1.45 - armDist * 2.8 - uTime * 4.5);
-          waveGrad += vec2(sign(across) * crest * ripple * 0.55, crest * ripple * 0.35);
-          float sternTrail = exp(-(across * across) / (0.6 + along * 0.09)) * exp(-along * 0.12) * boat.w;
-          wakeFoam = max(wakeFoam, clamp(crest * 0.85 + sternTrail * 0.95, 0.0, 1.0));
+          float decay = exp(-clampedAlong * 0.068) * boat.w;
+          float crest = exp(-armDist * armDist * 1.15) * decay * smoothstep(-0.2, 0.7, along);
+          float ripple = sin(clampedAlong * 1.85 - armDist * 3.2 - uTime * 4.8);
+          waveGrad += vec2(sign(across) * crest * ripple * 0.65, crest * ripple * 0.42);
+          float sternTrail = exp(-(across * across) / (0.42 + clampedAlong * 0.085)) * exp(-clampedAlong * 0.105) * boat.w * smoothstep(-0.3, 0.35, along);
+          float bowSplash = exp(-(across * across) * 3.8) * exp(-pow((along + 0.65) * 1.4, 2.0)) * boat.w * 0.88;
+          wakeFoam = max(wakeFoam, clamp(crest * 0.95 + sternTrail * 1.05 + bowSplash, 0.0, 1.0));
         }
       }
     }
 
-    vec3 N = normalize(vec3(-waveGrad.x * 0.34 * distAtten, 1.0, -waveGrad.y * 0.34 * distAtten));
+    vec3 N = normalize(vec3(-waveGrad.x * 0.56 * distAtten, 1.0, -waveGrad.y * 0.56 * distAtten));
     float NdotV = max(dot(N, V), 0.001);
 
     // Grazing Schlick Fresnel (F0 = 0.02 for water)
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 4.6);
 
-    // Sky reflection gradient matched 1:1 with AtmosphericSkyGLSL
+    // Sky reflection gradient matched to cerulean mid-sky & zenith so water never washes milky white
     vec3 R = reflect(-V, N);
     float rY = clamp(R.y, 0.0, 1.0);
-    vec3 skyRefl = mix(uHorizonColor, uZenithColor, pow(rY, 0.58));
+    vec3 skyRefl = mix(uHorizonColor, uZenithColor, clamp(0.28 + pow(rY, 0.45) * 0.72, 0.0, 1.0));
 
     // Analytic vertical tower/bridge/skyline reflection lobes uReflectors[12]
     vec3 skylineRefl = vec3(0.0);
@@ -176,48 +178,55 @@ export const WATER_FRESNEL_FRAGMENT_SHADER = /* glsl */ `
       float fwd = dot(toRef, viewDirXZ);
       if (fwd > 1.0) {
         float lat = abs(toRef.x * (-viewDirXZ.y) + toRef.y * viewDirXZ.x);
-        float wobble = (N.x * 5.2 + N.z * 3.8) * (0.4 + fwd * 0.012);
-        float width = max(ref.z, 1.5) * (1.0 + fwd * 0.004);
+        float wobble = (N.x * 4.4 + N.z * 3.2) * (0.35 + fwd * 0.01);
+        float width = max(ref.z * 0.78, 1.2) * (1.0 + fwd * 0.003);
         float horizLobe = exp(-pow((lat + wobble) / width, 2.0));
-        float streakRange = max(ref.w * 28.0, 12.0);
-        float vertLobe = exp(-fwd / streakRange) * smoothstep(0.0, 4.0, fwd);
-        float shimmer = 0.68 + 0.32 * sin(vWorldPos.z * 0.9 + vWorldPos.x * 0.4 + uTime * 2.2 + float(i));
-        skylineRefl += uReflectorColors[i] * horizLobe * vertLobe * shimmer * (0.58 + 0.92 * uNightFactor);
+        float streakRange = max(ref.w * 20.0, 9.0);
+        float vertLobe = exp(-fwd / streakRange) * smoothstep(0.0, 4.5, fwd);
+        float shimmer = 0.65 + 0.35 * sin(vWorldPos.z * 1.15 + vWorldPos.x * 0.5 + uTime * 2.4 + float(i));
+        skylineRefl += uReflectorColors[i] * horizLobe * vertLobe * shimmer * (0.14 + 0.54 * uNightFactor);
       }
     }
 
-    // Water body absorption (shallow coastal / quay turquoise -> deep river indigo)
-    float shoreDist = abs(vWorldPos.z - uShorelineZ);
-    float shallowMask = 1.0 - smoothstep(0.0, max(uShorelineWidth * 3.5, 1.0), shoreDist);
-    vec3 waterBody = mix(uWaterDeepColor, uWaterShallowColor, shallowMask * 0.65 + (1.0 - fresnel) * 0.2);
-
-    // GGX sun & moon specular glitter path (single-pass HDR sparkle)
+    // Water body absorption (vivid deep sapphire-emerald river -> sunlit turquoise-emerald quay shoals)
     vec3 sunDir = normalize(uSunDirection);
+    float shoreDist = abs(vWorldPos.z - uShorelineZ);
+    float shallowMask = 1.0 - smoothstep(0.0, max(uShorelineWidth * 3.4, 1.0), shoreDist);
+    float waveRelief = clamp(0.5 + waveGrad.x * 0.55 + waveGrad.y * 0.55, 0.0, 1.0);
+    float subSurface = pow(max(dot(N, sunDir), 0.0), 1.8) * (1.0 - uNightFactor);
+    vec3 waterBody = mix(uWaterDeepColor, uWaterShallowColor, clamp(shallowMask * 0.48 + subSurface * 0.38, 0.0, 1.0));
+    waterBody *= 0.80 + 0.34 * waveRelief;
+
+    // GGX sun & moon specular glitter path (crisp sunlit diamond wave sparkles)
     float sunVis = smoothstep(-0.04, 0.06, sunDir.y);
-    float sunTight = ggxSpecular(N, V, sunDir, 0.042);
-    float sunBroad = ggxSpecular(N, V, sunDir, 0.16);
-    vec3 sunGlitter = uSunColor * (sunTight * 1.45 + sunBroad * 0.55) * sunVis * uSpecularGlitter;
+    float sunTight = ggxSpecular(N, V, sunDir, 0.032);
+    float sunBroad = ggxSpecular(N, V, sunDir, 0.13);
+    float crestSparkle = smoothstep(0.18, 0.52, hC) * pow(max(dot(N, normalize(V + sunDir)), 0.0), 42.0) * 1.15;
+    vec3 sunGlitter = uSunColor * (sunTight * 1.65 + sunBroad * 0.42 + crestSparkle) * sunVis * uSpecularGlitter;
 
     vec3 moonDir = normalize(uMoonDirection);
     float moonTight = ggxSpecular(N, V, moonDir, 0.055);
     float moonBroad = ggxSpecular(N, V, moonDir, 0.18);
     vec3 moonGlitter = uMoonColor * (moonTight * 0.95 + moonBroad * 0.35) * uNightFactor * 0.9;
 
-    // Shoreline quay & wake cellular lacy foam
-    float foamNoise = fbm3(vWorldPos.xz * 0.45 + vec2(t * 0.25, -t * 0.18));
-    float shoreBand = 1.0 - smoothstep(0.0, max(uShorelineWidth, 0.5), shoreDist);
-    float shoreFoam = smoothstep(0.36, 0.72, shoreBand * (0.65 + foamNoise * 0.65));
-    float totalFoam = clamp(max(shoreFoam * 0.72, wakeFoam * (0.55 + foamNoise * 0.55)), 0.0, 1.0);
-    vec3 foamColor = mix(uHorizonColor * 0.62 + vec3(0.35), vec3(0.95, 0.96, 0.98), 0.55 - 0.35 * uNightFactor);
+    // Shoreline quay & crisp whitewater Kelvin wake lacy foam
+    float foamNoise = fbm3(vWorldPos.xz * 0.58 + vec2(t * 0.25, -t * 0.18));
+    float shoreBand = 1.0 - smoothstep(0.0, max(uShorelineWidth * 0.85, 0.5), shoreDist);
+    float shoreFoam = smoothstep(0.42, 0.78, shoreBand * (0.60 + foamNoise * 0.60));
+    float wakeWhite = smoothstep(0.16, 0.60, wakeFoam * (0.72 + foamNoise * 0.52));
+    float totalFoam = clamp(max(shoreFoam * 0.42, wakeWhite * 0.96), 0.0, 1.0);
+    vec3 foamColor = mix(uHorizonColor * 0.28 + vec3(0.70), vec3(0.98, 0.99, 1.0), 0.78 - 0.46 * uNightFactor);
 
-    vec3 color = mix(waterBody, skyRefl, clamp(fresnel * 1.12, 0.06, 0.96));
-    color += skylineRefl * (0.35 + 0.65 * fresnel);
+    // Rich deep emerald-sapphire water body in foreground/midground with crisp cerulean sky Fresnel reflections
+    float reflMix = clamp(fresnel * (0.56 + 0.28 * uNightFactor), 0.08, 0.76);
+    vec3 color = mix(waterBody, skyRefl, reflMix);
+    color += skylineRefl * (0.24 + 0.58 * fresnel);
     color += sunGlitter + moonGlitter;
     color = mix(color, foamColor, totalFoam);
 
-    // Horizon-matched atmospheric distance blend (eliminates water-to-sky horizon seams 100% day & night!)
-    float fogFactor = 1.0 - exp(-pow(vDistToCam * uFogDensity, 1.45));
-    float horizonEdgeFade = smoothstep(78.0, 205.0, vDistToCam);
+    // Horizon-matched atmospheric distance blend (keeps foreground/midground river jewel-saturated!)
+    float fogFactor = 1.0 - exp(-pow(vDistToCam * uFogDensity * 0.78, 1.55));
+    float horizonEdgeFade = smoothstep(95.0, 225.0, vDistToCam);
     float totalFog = clamp(max(fogFactor, horizonEdgeFade), 0.0, 1.0);
     vec3 skyHorizonBlend = uHorizonColor + uCityGlowColor * uCityGlowIntensity * 0.28;
     color = mix(color, skyHorizonBlend, totalFog);
@@ -713,9 +722,13 @@ export const INTERIOR_PARALLAX_FRAGMENT_SHADER = /* glsl */ `
         interior = mix(interior, uOverlayTint * (0.55 + 0.65 * (1.0 - depthNorm)), uOverlayStrength);
       }
 
-      // Composite interior transmission + Schlick exterior reflection
-      vec3 glassTint = vec3(0.84, 0.90, 0.95);
-      finalCol = mix(interior * glassTint, extReflection, clamp(fresnel * (1.0 - roomLit * 0.28 * uNightWarmth), 0.06, 0.92));
+      // Composite crisp sky-reflecting Low-E cobalt-sapphire glass in daylight + warm architectural interior glow at dusk/night
+      float daylightFactor = clamp(1.0 - uNightWarmth * 1.15, 0.0, 1.0);
+      vec3 glassTint = mix(vec3(0.86, 0.92, 0.97), vec3(0.55, 0.76, 0.94), daylightFactor);
+      vec3 sapphireSkyCoat = mix(vec3(0.08, 0.24, 0.46), extReflection * 0.88, 0.56) * (0.82 + diff * 0.36);
+      float dayReflWeight = mix(clamp(fresnel * (1.0 - roomLit * 0.28 * uNightWarmth), 0.08, 0.92), clamp(0.42 + fresnel * 0.50, 0.38, 0.90), daylightFactor);
+      vec3 reflectionLayer = mix(extReflection, sapphireSkyCoat, daylightFactor * 0.68);
+      finalCol = mix(interior * glassTint, reflectionLayer, dayReflWeight);
     }
 
     gl_FragColor = vec4(finalCol, 1.0);
@@ -1193,8 +1206,8 @@ export const CAUSTIC_WATER_FRAGMENT_SHADER = /* glsl */ `
     vec3 H = normalize(V + L);
     float spec = pow(max(dot(N, H), 0.0), 110.0) * smoothstep(-0.02, 0.08, L.y);
 
-    vec3 color = mix(poolBase + causticRgb, uHorizonColor * 0.95, clamp(fresnel * 0.72, 0.05, 0.78));
-    color += uSunColor * spec * 1.35;
+    vec3 color = mix(poolBase + causticRgb, uHorizonColor * 0.98, clamp(fresnel * 0.44, 0.04, 0.48));
+    color += uSunColor * spec * 1.55;
 
     gl_FragColor = vec4(color, 0.94);
     #include <tonemapping_fragment>

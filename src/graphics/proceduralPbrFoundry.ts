@@ -542,30 +542,10 @@ export function createCurtainWallMullionPbr(options: CurtainWallOptions = {}): P
 
       const idx = (y * size + x) * 4;
       if (isFrame) {
-        // Sleek brushed anodized titanium-silver architectural mullion
-        albedo[idx] = clampByte(0.46);
-        albedo[idx + 1] = clampByte(0.50);
-        albedo[idx + 2] = clampByte(0.56);
-        albedo[idx + 3] = 255;
-
-        const rb = clampByte(0.28);
-        rough[idx] = rb;
-        rough[idx + 1] = rb;
-        rough[idx + 2] = rb;
-        rough[idx + 3] = 255;
-
-        const mb = clampByte(0.82);
-        metal[idx] = mb;
-        metal[idx + 1] = mb;
-        metal[idx + 2] = mb;
-        metal[idx + 3] = 255;
-
-        height[y * size + x] = 0.88;
-      } else if (isSpandrel) {
-        // Architectural slate-blue shadow-box slab spandrel panel
-        albedo[idx] = clampByte(0.24 + glassRipple * 0.05);
-        albedo[idx + 1] = clampByte(0.32 + glassRipple * 0.05);
-        albedo[idx + 2] = clampByte(0.42 + glassRipple * 0.06);
+        // Sleek brushed anodized champagne-silver architectural mullion
+        albedo[idx] = clampByte(0.68);
+        albedo[idx + 1] = clampByte(0.73);
+        albedo[idx + 2] = clampByte(0.79);
         albedo[idx + 3] = 255;
 
         const rb = clampByte(0.22);
@@ -574,7 +554,27 @@ export function createCurtainWallMullionPbr(options: CurtainWallOptions = {}): P
         rough[idx + 2] = rb;
         rough[idx + 3] = 255;
 
-        const mb = clampByte(0.42);
+        const mb = clampByte(0.86);
+        metal[idx] = mb;
+        metal[idx + 1] = mb;
+        metal[idx + 2] = mb;
+        metal[idx + 3] = 255;
+
+        height[y * size + x] = 0.88;
+      } else if (isSpandrel) {
+        // Crisp sunlit architectural slate-cerulean shadow-box spandrel panel
+        albedo[idx] = clampByte(0.42 + glassRipple * 0.06);
+        albedo[idx + 1] = clampByte(0.55 + glassRipple * 0.06);
+        albedo[idx + 2] = clampByte(0.69 + glassRipple * 0.07);
+        albedo[idx + 3] = 255;
+
+        const rb = clampByte(0.18);
+        rough[idx] = rb;
+        rough[idx + 1] = rb;
+        rough[idx + 2] = rb;
+        rough[idx + 3] = 255;
+
+        const mb = clampByte(0.48);
         metal[idx] = mb;
         metal[idx + 1] = mb;
         metal[idx + 2] = mb;
@@ -582,19 +582,19 @@ export function createCurtainWallMullionPbr(options: CurtainWallOptions = {}): P
 
         height[y * size + x] = 0.56;
       } else {
-        // Luminous cool-sapphire Low-E solar-control architectural glazing
-        albedo[idx] = clampByte(0.34 + glassRipple * 0.07);
-        albedo[idx + 1] = clampByte(0.46 + glassRipple * 0.08);
-        albedo[idx + 2] = clampByte(0.60 + glassRipple * 0.08);
+        // Luminous sunlit azure-sapphire Low-E solar-control architectural glazing
+        albedo[idx] = clampByte(0.52 + glassRipple * 0.08);
+        albedo[idx + 1] = clampByte(0.69 + glassRipple * 0.08);
+        albedo[idx + 2] = clampByte(0.85 + glassRipple * 0.08);
         albedo[idx + 3] = 255;
 
-        const rb = clampByte(0.08 + glassRipple * 0.04);
+        const rb = clampByte(0.06 + glassRipple * 0.04);
         rough[idx] = rb;
         rough[idx + 1] = rb;
         rough[idx + 2] = rb;
         rough[idx + 3] = 255;
 
-        const mb = clampByte(0.22);
+        const mb = clampByte(0.28);
         metal[idx] = mb;
         metal[idx + 1] = mb;
         metal[idx + 2] = mb;

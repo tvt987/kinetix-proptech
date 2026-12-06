@@ -181,8 +181,8 @@ export const App: React.FC = () => {
   const [measurementPins, setMeasurementPins] = useState<MeasurementPin[]>([]);
   const [cutawayFloor, setCutawayFloor] = useState<number | null>(null);
 
-  // Default hero arrival: 17:15 (17.25) Saigon Golden Hour, Pure ArchViz
-  const [timeOfDayHours, setTimeOfDayHours] = useState<number>(17.25);
+  // Default hero arrival: 09:30 (9.5) Saigon Azure Daylight, Pure ArchViz
+  const [timeOfDayHours, setTimeOfDayHours] = useState<number>(9.5);
   const [season, setSeason] = useState<SeasonId>('vernal');
   const [cameraMode, setCameraMode] = useState<CameraMode>('aerial');
   const [showSightlineLasers, setShowSightlineLasers] = useState<boolean>(false);

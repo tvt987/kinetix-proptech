@@ -202,7 +202,7 @@ export interface KinetixStudioState {
   activeFloorplanRoomId: string | null;
   measurementPins: MeasurementPin[];
   cutawayFloor: number | null; // null or 4..28
-  timeOfDayHours: number; // 5.5..22.0, default 17.25 (17:15 Saigon Golden Hour)
+  timeOfDayHours: number; // 5.5..22.0, default 9.5 (09:30 Saigon Azure Daylight)
   season: SeasonId;
   cameraMode: CameraMode;
   showSightlineLasers: boolean;

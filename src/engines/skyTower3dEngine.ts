@@ -393,48 +393,49 @@ export function computeKinetixCameraPreset(
   }
 
   if (mode === 'metro-corridor') {
-    // Kinetic elevated shot sweeping along Metro Line-1 curved U-girder, Sky Station & Hitachi train
+    // Kinetic elevated shot sweeping along Metro Line-1 curved U-girder, Sky Station & Hitachi train over North channel
     return {
-      position: { x: 18.5, y: 8.8, z: 24.5 },
-      target: { x: -2.0, y: 5.4, z: 7.5 },
+      position: { x: 20.5, y: 9.6, z: -2.5 },
+      target: { x: 3.5, y: 5.8, z: -17.0 },
       fov: 44,
     };
   }
 
   if (mode === 'night-skyline') {
-    // Unobstructed panoramic golden/night vista from SW river uniting Ba Son, Bitexco, Kinetix & Landmark 81
-    const dist = clamp(orbitDistance * 1.04, 42, 54);
-    const el = clamp(orbitElevationRad, 0.15, 0.36);
-    const targetX = -1.6;
-    const targetZ = -2.2;
+    // Unobstructed panoramic night vista uniting Ba Son bend, Bitexco, Kinetix & Landmark 81
+    const dist = clamp(orbitDistance * 1.04, 36, 52);
+    const el = clamp(orbitElevationRad, 0.14, 0.36);
+    const targetX = 3.8;
+    const targetZ = -0.6;
     return {
       position: {
         x: Number((targetX + Math.sin(orbitAzimuthRad) * Math.cos(el) * dist).toFixed(3)),
-        y: Number((10.2 + Math.sin(el) * dist * 0.76).toFixed(3)),
+        y: Number((9.6 + Math.sin(el) * dist * 0.62).toFixed(3)),
         z: Number((targetZ + Math.cos(orbitAzimuthRad) * Math.cos(el) * dist).toFixed(3)),
       },
-      target: { x: targetX, y: 10.2, z: targetZ },
-      fov: 50,
+      target: { x: targetX, y: 9.6, z: targetZ },
+      fov: 48,
     };
   }
 
-  // 'aerial' (Default Hero Arrival): Mir.no golden-ratio establishing vista uniting
-  // FULL Ba Son wishbone bridge (left w/ margin), Bitexco Lotus (mid-left), 5-tier sculpted Kinetix Tower (center),
-  // Landmark 81 spire (right-center clear of Inspector rail!), gleaming Saigon River & Metro Line-1!
-  const dist = clamp(orbitDistance, 22, 58);
-  const el = clamp(orbitElevationRad, 0.14, 0.68);
-  const focusY = Number((10.0 + (unit.worldY - 11.0) * 0.06).toFixed(3));
-  const targetX = -1.5;
-  const targetZ = -2.0;
+  // 'aerial' (Default Hero Arrival): Zaha Hadid / Foster+Partners golden-ratio riverfront hero framing
+  // uniting The Kinetix Residences (commanding center-left star clear of right Inspector rail),
+  // Ba Son cable-stayed bridge gracefully framing the far-left river bend, Bitexco & District 1 skyline,
+  // Landmark 81 spire (clear of right rail!), sunlit timber waterfront promenade & sparkling Saigon River yachts!
+  const dist = clamp(orbitDistance, 22, 56);
+  const el = clamp(orbitElevationRad, 0.12, 0.68);
+  const focusY = Number((8.9 + (unit.worldY - 11.0) * 0.05).toFixed(3));
+  const targetX = 3.9;
+  const targetZ = -0.6;
 
   return {
     position: {
       x: Number((targetX + Math.sin(orbitAzimuthRad) * Math.cos(el) * dist).toFixed(3)),
-      y: Number((focusY + Math.sin(el) * dist * 0.78).toFixed(3)),
+      y: Number((focusY + Math.sin(el) * dist * 0.64).toFixed(3)),
       z: Number((targetZ + Math.cos(orbitAzimuthRad) * Math.cos(el) * dist).toFixed(3)),
     },
     target: { x: targetX, y: focusY, z: targetZ },
-    fov: 50,
+    fov: 48,
   };
 }
 
@@ -515,12 +516,13 @@ export function evaluateMetroViaductPoint(u: number): {
 } {
   const clampedU = clamp(u, -1.15, 1.15);
   const x = clampedU * 42;
-  // Sweeps gracefully south of the Thu Thiem quay over open Saigon River (zero pavilion collisions!)
-  const z = 16.0 - clampedU * 1.4 + Math.sin(clampedU * 1.3) * 0.7;
-  const y = 3.35;
+  // Sweeps gracefully along the northern Binh Thanh / Ba Son river bend between Thu Thiem Park & D1
+  // (keeps foreground Thu Thiem waterfront boardwalk & sparkling Saigon River 100% unobstructed!)
+  const z = -16.8 + clampedU * 1.15 - Math.sin(clampedU * 1.25) * 0.9;
+  const y = 3.55;
 
   const dxdU = 42;
-  const dzdU = -1.4 + Math.cos(clampedU * 1.3) * 1.3 * 0.7;
+  const dzdU = 1.15 - Math.cos(clampedU * 1.25) * 1.25 * 0.9;
   const yawRad = Math.atan2(dxdU, dzdU);
 
   return {
@@ -589,26 +591,26 @@ export function computeMetroTrainTelemetry(timeSeconds: number): MetroTrainTelem
 export function computeRiverYachtPoses(timeSeconds: number): RiverYachtPose[] {
   const t = Number.isFinite(timeSeconds) ? timeSeconds : 0;
 
-  // Yacht 1: Eastbound luxury cruiser gliding across the foreground golden-hour river channel
-  const p1 = ((t * 0.016 + 0.34) % 1) * 2 - 1;
-  const x1 = p1 * 34;
-  const z1 = 21.2 + Math.sin(p1 * 2.1) * 1.6;
-  const dx1 = 34;
-  const dz1 = Math.cos(p1 * 2.1) * 2.1 * 1.6;
+  // Yacht 1: Eastbound luxury superyacht gliding clearly across the sunlit foreground Saigon River channel
+  const p1 = ((t * 0.014 + 0.31) % 1) * 2 - 1;
+  const x1 = p1 * 30;
+  const z1 = 10.6 + Math.sin(p1 * 1.9) * 0.65;
+  const dx1 = 30;
+  const dz1 = Math.cos(p1 * 1.9) * 1.9 * 0.65;
 
-  // Yacht 2: Westbound Saigon Waterbus ferry approaching Ba Son Bridge
-  const p2 = 1 - ((t * 0.013 + 0.22) % 1) * 2;
-  const x2 = p2 * 38;
-  const z2 = 27.0 - Math.cos(p2 * 1.7) * 1.5;
-  const dx2 = -38;
-  const dz2 = -Math.sin(p2 * 1.7) * 1.7 * 1.5;
+  // Yacht 2: Westbound iconic golden-roof Saigon River Waterbus carving bright whitewater wake in front of promenade
+  const p2 = 1 - ((t * 0.011 + 0.37) % 1) * 2;
+  const x2 = p2 * 30;
+  const z2 = 11.5 - Math.cos(p2 * 1.5) * 0.55;
+  const dx2 = -30;
+  const dz2 = -Math.sin(p2 * 1.5) * 1.5 * 0.55;
 
-  // Yacht 3: Mid-channel yacht cruising smoothly along the North-East river bend toward Landmark 81
-  const p3 = ((t * 0.011 + 0.62) % 1) * 2 - 1;
-  const x3 = 21.5 + Math.sin(p3 * 1.8) * 3.4;
-  const z3 = p3 * 22 - 4.0;
-  const dx3 = Math.cos(p3 * 1.8) * 1.8 * 3.4;
-  const dz3 = 22;
+  // Yacht 3: Luxury cruiser sweeping gracefully through the West Ba Son river bend
+  const p3 = ((t * 0.011 + 0.14) % 1) * 2 - 1;
+  const x3 = -23.5 + Math.sin(p3 * 1.6) * 2.4;
+  const z3 = p3 * 15 + 6.5;
+  const dx3 = Math.cos(p3 * 1.6) * 1.6 * 2.4;
+  const dz3 = 15;
 
   const makeYacht = (
     id: string,
@@ -630,9 +632,9 @@ export function computeRiverYachtPoses(timeSeconds: number): RiverYachtPose[] {
   });
 
   return [
-    makeYacht('yacht-sovereign', x1, z1, dx1, dz1, 1.05, 0.92),
-    makeYacht('waterbus-saigon-01', x2, z2, dx2, dz2, 1.18, 1.0),
-    makeYacht('yacht-marina-bend', x3, z3, dx3, dz3, 0.95, 0.85),
+    makeYacht('yacht-sovereign', x1, z1, dx1, dz1, 1.12, 1.0),
+    makeYacht('waterbus-saigon-01', x2, z2, dx2, dz2, 1.24, 1.08),
+    makeYacht('yacht-marina-bend', x3, z3, dx3, dz3, 1.0, 0.92),
   ];
 }
 

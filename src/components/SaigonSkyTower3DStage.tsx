@@ -56,9 +56,9 @@ interface ProjectedHoverCallout {
   y: number;
 }
 
-const DEFAULT_ORBIT_AZIMUTH = -0.215;
+const DEFAULT_ORBIT_AZIMUTH = 0.08;
 const DEFAULT_ORBIT_ELEVATION = 0.16;
-const DEFAULT_ORBIT_DISTANCE = 51.8;
+const DEFAULT_ORBIT_DISTANCE = 42.0;
 
 export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React.memo(({
   state,
@@ -252,27 +252,27 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     // 2. CALIBRATED SAIGON LIGHTING RIG (SUN + MOON + HEMI + RIVER BOUNCE)
     // =========================================================================
     const shadowSize = runtime.tierProfile.shadowMapSize;
-    const sunLight = new THREE.DirectionalLight('#FFAA5E', 2.85);
+    const sunLight = new THREE.DirectionalLight('#FFF7E6', 3.35);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 6;
     sunLight.shadow.camera.far = 165;
-    sunLight.shadow.camera.left = -34;
-    sunLight.shadow.camera.right = 34;
+    sunLight.shadow.camera.left = -28;
+    sunLight.shadow.camera.right = 28;
     sunLight.shadow.camera.top = 34;
-    sunLight.shadow.camera.bottom = -18;
-    sunLight.shadow.bias = -0.0004;
-    sunLight.shadow.normalBias = 0.035;
+    sunLight.shadow.camera.bottom = -16;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.032;
     scene.add(sunLight);
 
-    const moonLight = new THREE.DirectionalLight('#A6C4F0', 0.2);
+    const moonLight = new THREE.DirectionalLight('#A6C4F0', 0.12);
     scene.add(moonLight);
 
-    const hemiLight = new THREE.HemisphereLight('#C49888', '#503D32', 0.84);
+    const hemiLight = new THREE.HemisphereLight('#ACD7FA', '#7C7669', 1.06);
     scene.add(hemiLight);
 
-    const riverBounceLight = new THREE.DirectionalLight('#FFD29E', 0.48);
-    riverBounceLight.position.set(16, 8, 28);
+    const riverBounceLight = new THREE.DirectionalLight('#86D5EE', 0.62);
+    riverBounceLight.position.set(18, 9, 26);
     scene.add(riverBounceLight);
 
     // =========================================================================
@@ -299,8 +299,8 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     });
     const bronzePbr = createBrushedMetalPbr({
       size: secondaryTexSize,
-      preset: 'fluted-bronze',
-      flutedRibs: 20,
+      preset: 'champagne-gold',
+      flutedRibs: 16,
       repeatX: 1,
       repeatY: 3,
       registry: runtime.registry,
@@ -314,8 +314,8 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     });
     const smokedOakPbr = createArchitecturalWoodPbr({
       size: secondaryTexSize,
-      preset: 'smoked-oak',
-      repeatX: 2,
+      preset: 'hinoki-cypress',
+      repeatX: 4,
       repeatY: 2,
       registry: runtime.registry,
     });
@@ -363,13 +363,14 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         concrete: concretePbr,
         bronze: bronzePbr,
         curtainWall: curtainWallPbr,
+        smokedOak: smokedOakPbr,
       },
       tower.opticalHaloAnchors,
       runtime.registry
     );
     scene.add(environment.group);
 
-    // Apply initial 17:15 Saigon Golden Hour IBL & camera pose BEFORE frame 1!
+    // Apply initial 09:30 Saigon Azure Daylight IBL & camera pose BEFORE frame 1!
     const initKitAtmo = diurnalPmrem.applyToScene(
       scene,
       runtime.renderer,
@@ -384,7 +385,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
       }
     );
     if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.density = Math.max(0.0018, initKitAtmo.fogDensity * 3.8);
+      scene.fog.density = Math.max(0.0014, initKitAtmo.fogDensity * 3.4);
     }
     scene.background = new THREE.Color(initKitAtmo.horizonColorHex);
 
@@ -597,12 +598,16 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         cachedSaigonAtmo = evaluateSaigonAtmosphere(st.timeOfDayHours, st.season);
         if (scene.fog instanceof THREE.FogExp2) {
           scene.fog.color.set(cachedKitAtmo.horizonColorHex);
-          scene.fog.density = Math.max(0.0018, cachedKitAtmo.fogDensity * 3.8);
+          scene.fog.density = Math.max(0.0014, cachedKitAtmo.fogDensity * 3.4);
         }
         (scene.background as THREE.Color).set(cachedKitAtmo.horizonColorHex);
         riverBounceLight.intensity = cachedSaigonAtmo.bounceIntensity;
         riverBounceLight.color.set(
-          cachedSaigonAtmo.goldenHourFactor > 0.3 ? '#FFC684' : '#B8D4EE'
+          cachedSaigonAtmo.nightFactor > 0.45
+            ? '#668CC8'
+            : cachedSaigonAtmo.goldenHourFactor > 0.3
+              ? '#FFC684'
+              : '#84D6EE'
         );
         if (isFirstAtmo) {
           runtime.invalidateShadows();

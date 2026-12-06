@@ -54,6 +54,7 @@ import {
   createRoyalPalmGeometries,
   createSaigonRainTreeGeometries,
   createSculptedRiverYachtGeometries,
+  createSkyGardenFoliageClusterGeometry,
 } from './kinetixArchGeometry';
 import { createOpticalGlowBillboardMaterial } from './kinetixOpticalGlow';
 
@@ -62,6 +63,7 @@ export interface EnvironmentTextures {
   concrete: PbrTextureStack;
   bronze: PbrTextureStack;
   curtainWall: PbrTextureStack;
+  smokedOak: PbrTextureStack;
 }
 
 export interface KinetixEnvironmentController {
@@ -94,12 +96,15 @@ export interface KinetixEnvironmentController {
   disposeDynamic(): void;
 }
 
+// Visual Ba Son cable-stayed bridge gracefully framing the far-left Saigon River bend
+// (entire white wishbone apex & harp stay-cable fan clearly visible on far-left river bend;
+//  sightline probes stay synced 1:1 to LANDMARK_ANCHORS in skylineObstacles.ts)
 const BASON_BRIDGE_ORIGIN = {
-  x: LANDMARK_ANCHORS.BASON.worldTarget.x, // -22.0
+  x: -29.5,
   y: 0,
-  z: LANDMARK_ANCHORS.BASON.worldTarget.z, // 18.5
+  z: -10.5,
 };
-const BASON_BRIDGE_YAW = 0.42;
+const BASON_BRIDGE_YAW = 0.24;
 
 export function buildKinetixEnvironment(
   textures: EnvironmentTextures,
@@ -139,15 +144,15 @@ export function buildKinetixEnvironment(
   ];
 
   const waterMat = createWaterFresnelMaterial({
-    waveScale: 0.24,
-    waveSpeed: 0.95,
-    shorelineZ: 7.45,
-    shorelineWidth: 2.35,
+    waveScale: 0.28,
+    waveSpeed: 1.05,
+    shorelineZ: 8.65,
+    shorelineWidth: 2.2,
     reflectors: riverReflectors,
   });
   registry.track(waterMat);
 
-  const riverGeo = registry.track(new THREE.PlaneGeometry(520, 520, 20, 20));
+  const riverGeo = registry.track(new THREE.PlaneGeometry(520, 520, 24, 24));
   riverGeo.rotateX(-Math.PI / 2);
   const riverMesh = new THREE.Mesh(riverGeo, waterMat);
   riverMesh.position.set(0, -0.24, 0);
@@ -155,160 +160,225 @@ export function buildKinetixEnvironment(
   group.add(riverMesh);
 
   // =========================================================================
-  // 2. THU THIEM CURVED PENINSULA, GRANITE QUAY, PARKLAND & FAR RIVERBANKS
+  // 2. THU THIEM CURVED PENINSULA, WARM TIMBER BOARDWALK, PARKLAND & FAR RIVERBANKS
   // =========================================================================
   const quayStoneMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0xdccdb8,
+      color: 0xf2eae0,
       map: textures.travertine.map,
       normalMap: textures.travertine.normalMap,
       roughnessMap: textures.travertine.roughnessMap,
-      roughness: 0.68,
+      roughness: 0.56,
       metalness: 0.05,
+    })
+  );
+
+  const boardwalkTimberMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: 0xd9a167,
+      map: textures.smokedOak.map,
+      normalMap: textures.smokedOak.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: textures.smokedOak.roughnessMap,
+      roughness: 0.56,
+      metalness: 0.04,
     })
   );
 
   const concreteMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0xebe6dc,
+      color: 0xf4f1ec,
       map: textures.concrete.map,
       normalMap: textures.concrete.normalMap,
       roughnessMap: textures.concrete.roughnessMap,
-      roughness: 0.56,
+      roughness: 0.48,
       metalness: 0.06,
     })
   );
 
   const bronzeMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0xc9a059,
+      color: 0xe6d3b0,
       map: textures.bronze.map,
       normalMap: textures.bronze.normalMap,
       roughnessMap: textures.bronze.roughnessMap,
       metalnessMap: textures.bronze.metalnessMap,
-      roughness: 0.28,
+      roughness: 0.24,
       metalness: 0.88,
     })
   );
 
   const parklandMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0x3b6c4a,
-      roughness: 0.9,
+      color: 0x4c9450,
+      roughness: 0.84,
       metalness: 0.02,
     })
   );
 
   const farBankMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0x3a4659,
+      color: 0x7a8fa6,
       map: textures.concrete.map,
-      roughness: 0.90,
+      roughness: 0.82,
       metalness: 0.04,
     })
   );
 
   // Curved sculpted Thu Thiem Peninsula parcel
-  const peninsulaGeo = registry.track(createBeveledSlabGeometry(38.5, 20.6, 1.32, 3.8, 0.14));
+  const peninsulaGeo = registry.track(createBeveledSlabGeometry(38.8, 21.2, 1.32, 4.2, 0.14));
   const peninsula = new THREE.Mesh(peninsulaGeo, quayStoneMat);
-  peninsula.position.set(-0.4, -0.66, -2.55);
+  peninsula.position.set(-0.4, -0.66, -2.35);
   peninsula.receiveShadow = true;
   group.add(peninsula);
 
-  // Sculpted West & East emerald riverfront botanical parks
-  const westParkGeo = registry.track(createBeveledSlabGeometry(10.8, 15.2, 0.18, 1.6, 0.04));
+  // Sculpted West & East vibrant emerald riverfront botanical parks
+  const westParkGeo = registry.track(createBeveledSlabGeometry(10.8, 14.8, 0.18, 2.2, 0.04));
   const westPark = new THREE.Mesh(westParkGeo, parklandMat);
-  westPark.position.set(-12.4, 0.04, -2.1);
+  westPark.position.set(-12.4, 0.04, -2.3);
   westPark.receiveShadow = true;
 
-  const eastParkGeo = registry.track(createBeveledSlabGeometry(10.2, 15.2, 0.18, 1.6, 0.04));
+  const eastParkGeo = registry.track(createBeveledSlabGeometry(10.4, 14.8, 0.18, 2.2, 0.04));
   const eastPark = new THREE.Mesh(eastParkGeo, parklandMat);
-  eastPark.position.set(11.9, 0.04, -2.1);
+  eastPark.position.set(11.9, 0.04, -2.3);
   eastPark.receiveShadow = true;
   group.add(westPark, eastPark);
 
-  // Granite riverfront promenade parapet wall along South & East waterfront
-  const quaySouthGeo = registry.track(createBeveledSlabGeometry(36.2, 2.0, 0.42, 0.65, 0.05));
-  const quaySouth = new THREE.Mesh(quaySouthGeo, quayStoneMat);
-  quaySouth.position.set(-0.4, 0.06, 7.15);
-  quaySouth.receiveShadow = true;
-  quaySouth.castShadow = true;
-  group.add(quaySouth);
+  // Warm sunlit timber waterfront boardwalk spanning the entire Thu Thiem riverfront promenade!
+  const boardwalkSouthGeo = registry.track(createBeveledSlabGeometry(37.6, 2.85, 0.28, 0.85, 0.04));
+  const boardwalkSouth = new THREE.Mesh(boardwalkSouthGeo, boardwalkTimberMat);
+  boardwalkSouth.position.set(-0.4, 0.06, 7.65);
+  boardwalkSouth.receiveShadow = true;
+  boardwalkSouth.castShadow = true;
+  group.add(boardwalkSouth);
 
-  // Warm illuminated waterfront quay bollards (InstancedMesh — 1 draw call!)
-  const bollardGeo = registry.track(new THREE.CylinderGeometry(0.06, 0.08, 0.48, 8));
+  // Pearl-travertine waterfront coping rim & sleek glass promenade railing along the boardwalk edge
+  const quayCopingGeo = registry.track(createBeveledSlabGeometry(37.9, 0.42, 0.34, 0.16, 0.03));
+  const quayCoping = new THREE.Mesh(quayCopingGeo, quayStoneMat);
+  quayCoping.position.set(-0.4, 0.08, 8.98);
+  quayCoping.receiveShadow = true;
+  group.add(quayCoping);
+
+  const quayGlassRailMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: 0xaadfff,
+      roughness: 0.08,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.36,
+    })
+  );
+  const quayRailGlass = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(36.2, 0.36, 0.04)),
+    quayGlassRailMat
+  );
+  quayRailGlass.position.set(-0.4, 0.40, 8.95);
+  const quayRailTop = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(36.3, 0.05, 0.08)),
+    bronzeMat
+  );
+  quayRailTop.position.set(-0.4, 0.59, 8.95);
+  group.add(quayRailGlass, quayRailTop);
+
+  // Recessed landscape warm architectural uplighting strips & waterfront quay bollards (InstancedMesh)
+  const bollardGeo = registry.track(new THREE.CylinderGeometry(0.055, 0.075, 0.48, 8));
   const bollardMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0xffd58a,
-      emissive: new THREE.Color('#FFB84D'),
-      emissiveIntensity: 1.4,
-      roughness: 0.35,
+      color: 0xffe2a6,
+      emissive: new THREE.Color('#FFC664'),
+      emissiveIntensity: 1.15,
+      roughness: 0.32,
       toneMapped: false,
     })
   );
-  const bollardXs = [-16, -12.5, -9, -5.5, 5.5, 9, 12.5, 16];
+  const bollardXs = [-16.5, -13.0, -9.5, -6.0, 6.0, 9.5, 13.0, 16.5];
   const bollards = new THREE.InstancedMesh(bollardGeo, bollardMat, bollardXs.length);
   const envHalos: Array<{ position: [number, number, number]; scale: number; colorHex: string }> = [
     ...towerHaloAnchors,
   ];
   bollardXs.forEach((bx, idx) => {
-    dummy.position.set(bx, 0.44, 7.65);
+    dummy.position.set(bx, 0.44, 8.65);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     bollards.setMatrixAt(idx, dummy.matrix);
-    envHalos.push({ position: [bx, 0.65, 7.65], scale: 0.95, colorHex: '#FFBA5A' });
+    envHalos.push({ position: [bx, 0.68, 8.65], scale: 0.85, colorHex: '#FFBA5A' });
   });
   bollards.instanceMatrix.needsUpdate = true;
   group.add(bollards);
 
-  // Distant District 1 / Binh Thanh Bach Dang Wharf riverfront embankment (tucked under D1 towers — zero dark horizon shelf!)
+  // Subtle recessed warm architectural landscape uplights tucked along palm bases & travertine steps
+  const uplightGeo = registry.track(new THREE.CylinderGeometry(0.11, 0.13, 0.04, 8));
+  const uplightMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6c382,
+      emissive: new THREE.Color('#FFB854'),
+      emissiveIntensity: 0.35,
+      roughness: 0.32,
+      metalness: 0.65,
+    })
+  );
+  const uplightXs = [-16.2, -13.8, -11.2, -8.6, -6.2, 6.2, 8.6, 11.2, 13.8, 16.2];
+  const landscapeUplights = new THREE.InstancedMesh(uplightGeo, uplightMat, uplightXs.length);
+  uplightXs.forEach((ux, idx) => {
+    dummy.position.set(ux, 0.09, 6.12);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    landscapeUplights.setMatrixAt(idx, dummy.matrix);
+  });
+  landscapeUplights.instanceMatrix.needsUpdate = true;
+  group.add(landscapeUplights);
+
+  // Distant District 1 / Binh Thanh Bach Dang Wharf riverfront embankment (bright sunlit stone + clean aerial haze!)
   const farQuayMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0x3b485c,
-      roughness: 0.92,
+      color: 0x8ea0b5,
+      roughness: 0.82,
       metalness: 0.04,
     })
   );
-  const northBankGeo = registry.track(createBeveledSlabGeometry(132, 30, 0.72, 6.5, 0.12));
+  const northBankGeo = registry.track(createBeveledSlabGeometry(136, 30, 0.72, 6.5, 0.12));
   const northBank = new THREE.Mesh(northBankGeo, farQuayMat);
   northBank.position.set(0, -0.44, -37.2);
   northBank.receiveShadow = true;
 
-  const bachDangParkGeo = registry.track(createBeveledSlabGeometry(126, 4.4, 0.16, 2.0, 0.04));
+  const bachDangParkGeo = registry.track(createBeveledSlabGeometry(128, 4.6, 0.18, 2.0, 0.04));
   const bachDangPark = new THREE.Mesh(bachDangParkGeo, parklandMat);
-  bachDangPark.position.set(0, -0.04, -23.6);
+  bachDangPark.position.set(0, -0.02, -23.6);
   bachDangPark.receiveShadow = true;
 
   const southFarBankGeo = registry.track(createBeveledSlabGeometry(150, 30, 0.78, 6.0, 0.12));
   const southFarBank = new THREE.Mesh(southFarBankGeo, farBankMat);
-  southFarBank.position.set(4, -0.52, 54);
+  southFarBank.position.set(4, -0.52, 56);
   southFarBank.receiveShadow = true;
   group.add(northBank, bachDangPark, southFarBank);
 
   // =========================================================================
-  // 3. 52 INSTANCED BOTANICAL TREES (28 CURVED ROYAL PALMS + 24 MULTI-CANOPY RAIN TREES)
-  // ZERO DodecahedronGeometry lollipops!
+  // 3. 52+ INSTANCED BOTANICAL TREES (14-FROND MULTI-TIER ROYAL PALMS, RAIN TREES & BOARDWALK SHRUBS)
+  // ZERO boxy blobs or dodecahedron lollipops!
   // =========================================================================
   const { trunkGeo: palmTrunkGeo, frondsGeo: palmFrondsGeo } = createRoyalPalmGeometries();
   const { trunkGeo: rainTrunkGeo, canopyGeo: rainCanopyGeo } = createSaigonRainTreeGeometries();
-  registry.trackMany([palmTrunkGeo, palmFrondsGeo, rainTrunkGeo, rainCanopyGeo]);
+  const promenadeShrubGeo = createSkyGardenFoliageClusterGeometry();
+  registry.trackMany([palmTrunkGeo, palmFrondsGeo, rainTrunkGeo, rainCanopyGeo, promenadeShrubGeo]);
 
-  const palmTrunkMat = registry.track(new THREE.MeshStandardMaterial({ color: 0x7a6a58, roughness: 0.88 }));
+  const palmTrunkMat = registry.track(new THREE.MeshStandardMaterial({ color: 0x87725b, roughness: 0.86 }));
   const palmFrondMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0x2f6e44,
-      roughness: 0.66,
-      metalness: 0.04,
+      color: 0x3b8f48,
+      vertexColors: true,
+      roughness: 0.58,
+      metalness: 0.03,
       side: THREE.DoubleSide,
     })
   );
-  const rainTrunkMat = registry.track(new THREE.MeshStandardMaterial({ color: 0x5c4938, roughness: 0.92 }));
+  const rainTrunkMat = registry.track(new THREE.MeshStandardMaterial({ color: 0x624e3b, roughness: 0.90 }));
   const rainCanopyMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0x3f7b4f,
+      color: 0x367d47,
       vertexColors: true,
-      roughness: 0.76,
+      roughness: 0.68,
       metalness: 0.02,
     })
   );
@@ -403,6 +473,34 @@ export function buildKinetixEnvironment(
   rainTrunks.instanceMatrix.needsUpdate = true;
   rainCanopies.instanceMatrix.needsUpdate = true;
   group.add(rainTrunks, rainCanopies);
+
+  // Lush layered tropical waterfront shrub borders framing the timber boardwalk & podium approaches
+  const shrubSpots: Array<[number, number, number, number]> = [
+    [-16.4, 5.2, 1.35, 0.2],
+    [-14.2, 5.3, 1.45, 1.1],
+    [-11.8, 5.3, 1.32, 2.3],
+    [-9.4, 5.2, 1.42, 0.7],
+    [-7.2, 5.0, 1.28, 3.1],
+    [7.2, 5.0, 1.28, 1.8],
+    [9.4, 5.2, 1.42, 4.0],
+    [11.8, 5.3, 1.32, 0.5],
+    [14.2, 5.3, 1.45, 2.7],
+    [16.4, 5.2, 1.35, 5.1],
+    [-7.4, 2.8, 1.18, 1.4],
+    [7.4, 2.8, 1.18, 3.8],
+    [-7.6, -2.2, 1.24, 0.9],
+    [7.6, -2.2, 1.24, 4.4],
+  ];
+  const promenadeShrubs = new THREE.InstancedMesh(promenadeShrubGeo, rainCanopyMat, shrubSpots.length);
+  shrubSpots.forEach(([sx, sz, sc, rot], idx) => {
+    dummy.position.set(sx, 0.08, sz);
+    dummy.rotation.set(0, rot, 0);
+    dummy.scale.set(sc * 1.45, sc * 0.95, sc * 1.15);
+    dummy.updateMatrix();
+    promenadeShrubs.setMatrixAt(idx, dummy.matrix);
+  });
+  promenadeShrubs.instanceMatrix.needsUpdate = true;
+  group.add(promenadeShrubs);
 
   // =========================================================================
   // 4. ICONIC BA SON CABLE-STAYED BRIDGE (SYNCED TO LANDMARK_ANCHORS.BASON)
@@ -548,20 +646,20 @@ export function buildKinetixEnvironment(
   group.add(bridgeTraffic);
 
   // =========================================================================
-  // 5. SCULPTED LOTUS BITEXCO & BUNDLED 25-TUBE LANDMARK 81 (SLEEK LOW-E GLASS!)
+  // 5. SCULPTED LOTUS BITEXCO & BUNDLED 25-TUBE LANDMARK 81 (CRISP SUNLIT LOW-E GLASS!)
   // =========================================================================
   const landmarkGlassMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0xd4eafc,
+      color: 0x9ec0dc,
       map: textures.curtainWall.map,
       normalMap: textures.curtainWall.normalMap,
       roughnessMap: textures.curtainWall.roughnessMap,
       emissiveMap: textures.curtainWall.emissiveMap,
-      emissive: new THREE.Color('#FFE2A8'),
-      emissiveIntensity: 0.22,
+      emissive: new THREE.Color('#FFE0A0'),
+      emissiveIntensity: 0.08,
       roughness: 0.14,
       metalness: 0.62,
-      envMapIntensity: 1.85,
+      envMapIntensity: 1.55,
     })
   );
 
@@ -635,15 +733,14 @@ export function buildKinetixEnvironment(
     { position: [lm81Anchor.worldTarget.x, 25.4, lm81Anchor.worldTarget.z], scale: 2.9, colorHex: '#7CC8FF' }
   );
 
-  // Marina Central Pavilion & Floating Yacht Piers (synced 1:1 to LANDMARK_ANCHORS.MARINA)
+  // Marina Central Waterfront Yacht Clubhouse & Floating Teak Yacht Piers
+  // (tucked cleanly along the far-east marina cove so ZERO dark skyscraper clips the right foreground!)
   const marinaAnchor = LANDMARK_ANCHORS.MARINA;
   const marinaObs = SKYLINE_OBSTACLES.find((o) => o.landmarkId === 'MARINA');
   if (marinaObs) {
-    const mw = marinaObs.worldMax[0] - marinaObs.worldMin[0];
-    const mh = marinaObs.worldMax[1] - marinaObs.worldMin[1];
-    const md = marinaObs.worldMax[2] - marinaObs.worldMin[2];
-    const marinaGeo = registry.track(createBeveledSlabGeometry(mw, md, mh, 0.85, 0.08));
-    // Mask horizontal roof faces so Marina roof is clean dark architectural deck
+    const marinaClubX = 29.5;
+    const marinaClubZ = 14.5;
+    const marinaGeo = registry.track(createBeveledSlabGeometry(6.8, 4.6, 3.6, 0.95, 0.08));
     const mNorm = marinaGeo.getAttribute('normal');
     const mUv = marinaGeo.getAttribute('uv');
     if (mNorm && mUv) {
@@ -653,20 +750,26 @@ export function buildKinetixEnvironment(
       mUv.needsUpdate = true;
     }
     const marinaMesh = new THREE.Mesh(marinaGeo, landmarkGlassMat);
-    marinaMesh.position.set(marinaAnchor.worldTarget.x, mh / 2, marinaAnchor.worldTarget.z);
-    group.add(marinaMesh);
+    marinaMesh.position.set(marinaClubX, 1.8, marinaClubZ);
+    const marinaRoof = new THREE.Mesh(
+      registry.track(createBeveledSlabGeometry(7.6, 5.2, 0.34, 1.1, 0.05)),
+      quayStoneMat
+    );
+    marinaRoof.position.set(marinaClubX, 3.72, marinaClubZ);
+    group.add(marinaMesh, marinaRoof);
 
-    const pierGeo = registry.track(new THREE.BoxGeometry(5.8, 0.24, 1.25));
-    const pierMesh = new THREE.Mesh(pierGeo, quayStoneMat);
-    pierMesh.position.set(marinaAnchor.worldTarget.x - 3.6, 0.02, marinaAnchor.worldTarget.z - 2.6);
-    pierMesh.rotation.y = -0.35;
+    const pierGeo = registry.track(new THREE.BoxGeometry(6.4, 0.22, 1.35));
+    const pierMesh = new THREE.Mesh(pierGeo, boardwalkTimberMat);
+    pierMesh.position.set(35.0, 0.02, 12.2);
+    pierMesh.rotation.y = -0.24;
     group.add(pierMesh);
     envHalos.push({
-      position: [marinaAnchor.worldTarget.x, mh + 0.4, marinaAnchor.worldTarget.z],
-      scale: 2.4,
+      position: [marinaClubX, 4.2, marinaClubZ],
+      scale: 2.0,
       colorHex: '#7AD8FF',
     });
   }
+  void marinaAnchor;
 
   // =========================================================================
   // 6. 47+ VARIED-CROWN INSTANCED DISTRICT 1 / THU THIEM SKYSCRAPERS + AVIATION BEACONS
@@ -674,16 +777,16 @@ export function buildKinetixEnvironment(
   // =========================================================================
   const skyscraperMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0xc2daf0,
+      color: 0x90aec8,
       map: textures.curtainWall.map,
       normalMap: textures.curtainWall.normalMap,
       roughnessMap: textures.curtainWall.roughnessMap,
       emissiveMap: textures.curtainWall.emissiveMap,
-      emissive: new THREE.Color('#FFE0A2'),
-      emissiveIntensity: 0.18,
-      roughness: 0.18,
+      emissive: new THREE.Color('#FFDD9B'),
+      emissiveIntensity: 0.06,
+      roughness: 0.16,
       metalness: 0.58,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.45,
     })
   );
 
@@ -841,9 +944,17 @@ export function buildKinetixEnvironment(
       dummy.scale.set(spec.w, spec.h, spec.d);
       dummy.updateMatrix();
       inst.setMatrixAt(idx, dummy.matrix);
-      // Subtle architectural facade tonal diversity (cool sapphire glass / silver steel / warm titanium)
-      const shade = 0.86 + ((idx * 37 + t * 19) % 10) * 0.024;
-      tint.setRGB(shade * 0.88, shade * 0.96, shade * 1.08);
+      // Refined architectural facade material diversity (smoked slate-blue / silver-pewter / warm limestone / deep steel-sapphire)
+      const variant = (idx * 37 + t * 19) % 4;
+      if (variant === 0) {
+        tint.setRGB(0.74, 0.86, 0.98); // Architectural steel-sapphire glass
+      } else if (variant === 1) {
+        tint.setRGB(0.98, 1.00, 1.02); // Crisp silver-aluminum tower
+      } else if (variant === 2) {
+        tint.setRGB(1.04, 0.96, 0.86); // Sunlit champagne-limestone / warm glass tower
+      } else {
+        tint.setRGB(0.62, 0.72, 0.84); // Deep smoked pewter-navy glass
+      }
       inst.setColorAt(idx, tint);
 
       if (spec.hasBeacon) {
@@ -990,7 +1101,7 @@ export function buildKinetixEnvironment(
   });
 
   // =========================================================================
-  // 8. 3 SCULPTED POINTED-BOW SAIGON RIVER YACHTS / WATERBUS CRUISERS
+  // 8. 3 SCULPTED POINTED-BOW LUXURY MARINA YACHTS & ICONIC SAIGON RIVER WATERBUS
   // =========================================================================
   const yachtGeos = createSculptedRiverYachtGeometries();
   registry.trackMany([
@@ -1000,29 +1111,37 @@ export function buildKinetixEnvironment(
     yachtGeos.cabinRoofGeo,
   ]);
   const yachtHullMat = registry.track(
-    new THREE.MeshStandardMaterial({ color: 0xf8f6f2, roughness: 0.22, metalness: 0.18 })
+    new THREE.MeshStandardMaterial({ color: 0xfcfbf8, roughness: 0.18, metalness: 0.16 })
+  );
+  const waterbusRoofMat = registry.track(
+    new THREE.MeshStandardMaterial({ color: 0xf2b73b, roughness: 0.24, metalness: 0.22 })
   );
   const yachtTeakMat = registry.track(
-    new THREE.MeshStandardMaterial({ color: 0x9c7348, roughness: 0.62, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: 0xb6844f, roughness: 0.56, metalness: 0.05 })
   );
   const yachtGlassMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: 0x162538,
+      color: 0x163858,
       emissive: new THREE.Color('#FFCB7A'),
-      emissiveIntensity: 0.52,
-      roughness: 0.08,
-      metalness: 0.42,
+      emissiveIntensity: 0.24,
+      roughness: 0.06,
+      metalness: 0.52,
+      envMapIntensity: 1.85,
     })
   );
 
-  const yachtGroups: THREE.Group[] = [0, 1, 2].map(() => {
+  const radarArchGeo = registry.track(new THREE.TorusGeometry(0.28, 0.032, 6, 12, Math.PI));
+  const yachtGroups: THREE.Group[] = [0, 1, 2].map((vIdx) => {
     const yGrp = new THREE.Group();
     const hull = new THREE.Mesh(yachtGeos.hullGeo, yachtHullMat);
     hull.castShadow = true;
     const deck = new THREE.Mesh(yachtGeos.deckGeo, yachtTeakMat);
     const cabin = new THREE.Mesh(yachtGeos.cabinGlassGeo, yachtGlassMat);
-    const roof = new THREE.Mesh(yachtGeos.cabinRoofGeo, yachtHullMat);
-    yGrp.add(hull, deck, cabin, roof);
+    // Vessel 1 = Iconic Golden-Roof Saigon River Waterbus; Vessels 0 & 2 = Sleek Luxury Superyachts!
+    const roof = new THREE.Mesh(yachtGeos.cabinRoofGeo, vIdx === 1 ? waterbusRoofMat : yachtHullMat);
+    const radarArch = new THREE.Mesh(radarArchGeo, bronzeMat);
+    radarArch.position.set(0, 0.68, -0.22);
+    yGrp.add(hull, deck, cabin, roof, radarArch);
     group.add(yGrp);
     return yGrp;
   });
@@ -1135,24 +1254,41 @@ export function buildKinetixEnvironment(
       }
 
       updateWaterUniforms(waterMat, kitAtmo, elapsedSec, boatUniformTuples);
-      // Calibrate water fog factor for world-scale river distance (zero horizon fog seam!)
-      waterMat.uniforms.uFogDensity.value = Math.max(0.0022, kitAtmo.fogDensity * 4.8);
+      // Calibrate crisp aerial-perspective water fog factor (zero horizon seam, vibrant foreground river!)
+      waterMat.uniforms.uFogDensity.value = Math.max(0.0016, kitAtmo.fogDensity * 3.8);
 
       // 2. Update illuminated skyline, Ba Son pylon, bollards & single-pass optical glow halos
       const glow = saigonAtmo.interiorGlowFactor;
       const night = saigonAtmo.nightFactor;
-      // Refined Golden-Hour sapphire-silver glass reflections -> subtle cosmopolitan night office sparkle at 20:30!
-      skyscraperMat.emissiveIntensity = 0.03 + glow * 0.10 + night * 0.56;
-      landmarkGlassMat.emissiveIntensity = 0.05 + glow * 0.14 + night * 0.66;
-      bridgePylonMat.emissiveIntensity = 0.04 + glow * 0.24 + night * 0.45;
-      cableMat.emissiveIntensity = 0.08 + glow * 0.35 + night * 0.55;
-      lmLedMat.emissiveIntensity = 0.75 + glow * 1.65;
-      bollardMat.emissiveIntensity = 0.4 + glow * 1.55;
-      stationGlassMat.emissiveIntensity = 0.14 + glow * 0.55;
-      yachtGlassMat.emissiveIntensity = 0.18 + glow * 0.82;
+      const golden = saigonAtmo.goldenHourFactor;
+      const dayEnv = 1.0 - night * 0.84;
+
+      // Dynamically shift District 1 glass & landmarks across Azure Daylight -> Golden Hour -> Sparkling Night!
+      skyscraperMat.envMapIntensity = 1.45 * dayEnv;
+      landmarkGlassMat.envMapIntensity = 1.55 * dayEnv;
+      if (night > 0.45) {
+        skyscraperMat.color.set('#30435e');
+        landmarkGlassMat.color.set('#385070');
+      } else if (golden > 0.35) {
+        skyscraperMat.color.set('#a89e98');
+        landmarkGlassMat.color.set('#b8afa6');
+      } else {
+        skyscraperMat.color.set('#90aec8');
+        landmarkGlassMat.color.set('#9ec0dc');
+      }
+      skyscraperMat.emissiveIntensity = 0.01 + glow * 0.18 + night * 1.15;
+      landmarkGlassMat.emissiveIntensity = 0.02 + glow * 0.22 + night * 1.28;
+      bridgePylonMat.emissiveIntensity = 0.02 + glow * 0.24 + night * 0.45;
+      cableMat.emissiveIntensity = 0.04 + glow * 0.35 + night * 0.55;
+      lmLedMat.emissiveIntensity = 0.45 + glow * 1.75;
+      bollardMat.emissiveIntensity = 0.35 + glow * 1.55;
+      uplightMat.emissiveIntensity = 0.20 + glow * 1.35 + night * 0.65;
+      stationGlassMat.emissiveIntensity = 0.10 + glow * 0.55;
+      yachtGlassMat.emissiveIntensity = 0.08 + glow * 0.82;
 
       haloMat.uniforms.uTime.value = elapsedSec;
-      haloMat.uniforms.uGlobalIntensity.value = 0.34 + glow * 0.68 + night * 0.25;
+      // Keep halos whisper-subtle in bright 09:30 Azure Daylight so zero fake light-orbs float over sunlit spires!
+      haloMat.uniforms.uGlobalIntensity.value = 0.04 + glow * 0.72 + night * 0.30;
 
       // 3. Animate Ba Son Bridge traffic headlight/taillight streaks (zero-allocation matrix update)
       const trafficPoses = computeBaSonTrafficPoses(

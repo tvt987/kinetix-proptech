@@ -176,38 +176,55 @@ const PALETTE_STOPS: readonly KeyframePalette[] = [
     fogDensity: 0.00058,
   },
   {
-    hour: 8.5, // Dawn -> Noon luminance-matched midpoint
-    zenith: hexToRgb('#1f5aa8'),
-    midSky: hexToRgb('#5d96d6'),
-    horizon: hexToRgb('#c8dff2'),
-    sun: hexToRgb('#fff0d6'),
-    ambientSky: hexToRgb('#a6c9ee'),
-    ambientGround: hexToRgb('#59564e'),
-    cloudTint: hexToRgb('#f6f8fc'),
-    waterDeep: hexToRgb('#0e3252'),
-    waterShallow: hexToRgb('#1f5c78'),
-    sunIntensity: 3.05,
-    hemiIntensity: 0.96,
-    envIntensity: 1.02,
+    hour: 8.5, // Dawn -> Azure Morning luminance-matched midpoint
+    zenith: hexToRgb('#1858b2'),
+    midSky: hexToRgb('#529be4'),
+    horizon: hexToRgb('#d2eafb'),
+    sun: hexToRgb('#fff3dc'),
+    ambientSky: hexToRgb('#a4d0f6'),
+    ambientGround: hexToRgb('#726e63'),
+    cloudTint: hexToRgb('#f8fbff'),
+    waterDeep: hexToRgb('#08486a'),
+    waterShallow: hexToRgb('#158c9e'),
+    sunIntensity: 3.15,
+    hemiIntensity: 1.0,
+    envIntensity: 1.08,
     exposure: 1.06,
-    fogDensity: 0.00044,
+    fogDensity: 0.00038,
+  },
+  {
+    hour: 9.5, // 09:30 Saigon Azure Daylight hero arrival
+    zenith: hexToRgb('#0c4fb6'),
+    midSky: hexToRgb('#3c93e6'),
+    horizon: hexToRgb('#cce9fc'),
+    sun: hexToRgb('#fff7e6'),
+    ambientSky: hexToRgb('#a4d2f8'),
+    ambientGround: hexToRgb('#787266'),
+    cloudTint: hexToRgb('#ffffff'),
+    waterDeep: hexToRgb('#053d5c'),
+    waterShallow: hexToRgb('#0d7b8f'),
+    sunIntensity: 3.35,
+    hemiIntensity: 1.02,
+    envIntensity: 1.08,
+    exposure: 1.05,
+    fogDensity: 0.00032,
   },
   {
     hour: 12.5, // Noon keyframe
-    zenith: hexToRgb('#1450a3'),
-    midSky: hexToRgb('#4c8fd8'),
-    horizon: hexToRgb('#c9e4f7'),
-    sun: hexToRgb('#fff9ee'),
-    ambientSky: hexToRgb('#b8d7f5'),
-    ambientGround: hexToRgb('#68645a'),
+    zenith: hexToRgb('#0a49b0'),
+    midSky: hexToRgb('#368be0'),
+    horizon: hexToRgb('#c8e7fa'),
+    sun: hexToRgb('#fffcf4'),
+    ambientSky: hexToRgb('#aed6f8'),
+    ambientGround: hexToRgb('#7d776a'),
     cloudTint: hexToRgb('#ffffff'),
-    waterDeep: hexToRgb('#0c385a'),
-    waterShallow: hexToRgb('#1c6985'),
+    waterDeep: hexToRgb('#043a5a'),
+    waterShallow: hexToRgb('#0c778e'),
     sunIntensity: 3.55,
-    hemiIntensity: 1.08,
-    envIntensity: 1.12,
-    exposure: 1.05,
-    fogDensity: 0.00038,
+    hemiIntensity: 1.06,
+    envIntensity: 1.10,
+    exposure: 1.04,
+    fogDensity: 0.00030,
   },
   {
     hour: 15.25, // Noon -> Golden luminance-matched midpoint
@@ -565,9 +582,9 @@ export class SkyDiurnalPMREM {
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
 
-    // Bake ONE balanced studio/diurnal cubemap once at T=0 (4x faster T=0 init & 0ms mode clicks);
+    // Bake ONE crisp azure-daylight studio cubemap once at T=0 (4x faster T=0 init & 0ms mode clicks);
     // sun/moon/hemi lights + AtmosphericSkyGLSL + fog + exposure drive full diurnal color shifts.
-    const baked = this.bakeKeyframe(pmrem, 'golden', season);
+    const baked = this.bakeKeyframe(pmrem, 'noon', season);
     this.sharedTarget = baked;
     this.targets = {
       dawn: baked,
@@ -673,28 +690,42 @@ export class SkyDiurnalPMREM {
         },
       );
     } else {
-      // Noon crisp architectural daylight skybox
+      // Crisp Saigon Azure Daylight studio cubemap (vivid cerulean zenith, warm-white key, clean azure fill, emerald water bounce)
       panels.push(
         {
-          position: sunPos,
+          position: [15.5, 18.0, 5.5],
           lookAt: [0, 0, 0],
-          size: [10, 10],
-          colorHex: '#fff9eb',
-          intensity: 4.9,
+          size: [11, 11],
+          colorHex: '#fff9ec',
+          intensity: 5.2,
         },
         {
           position: [0, 24, 0],
           lookAt: [0, 0, 0],
-          size: [26, 26],
-          colorHex: '#b8dbfa',
-          intensity: 1.35,
+          size: [28, 28],
+          colorHex: '#8ec7f8',
+          intensity: 1.55,
         },
         {
-          position: [20, 6, 12],
+          position: [20, 7, 14],
           lookAt: [0, 2, 0],
-          size: [24, 8],
-          colorHex: '#e6f1fa',
-          intensity: 1.1,
+          size: [26, 9],
+          colorHex: '#e4f4ff',
+          intensity: 1.3,
+        },
+        {
+          position: [-20, 9, -12],
+          lookAt: [0, 2, 0],
+          size: [24, 10],
+          colorHex: '#6cb2ee',
+          intensity: 1.15,
+        },
+        {
+          position: [0, -14, 10],
+          lookAt: [0, 0, 0],
+          size: [30, 18],
+          colorHex: '#1f839c',
+          intensity: 0.85,
         },
       );
     }

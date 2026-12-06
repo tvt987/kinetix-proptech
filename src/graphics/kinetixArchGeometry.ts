@@ -115,6 +115,158 @@ export function createBeveledSlabGeometry(
 }
 
 /**
+ * Builds a sweeping Zaha Hadid cantilevered curved balcony shape in 2D XY
+ * (after rotateX(-PI/2), y=-hd maps to +Z South facing the Saigon River).
+ */
+export function createSweepingCurvedBalconyShape(
+  width: number,
+  depth: number,
+  cornerRadius: number,
+  frontFlare = 0.58,
+  sideFlare = 0.22
+): THREE.Shape {
+  const hw = width / 2;
+  const hd = depth / 2;
+  const r = Math.min(cornerRadius, hw * 0.44, hd * 0.44);
+  const shape = new THREE.Shape();
+
+  // Start at South-West corner tangent (y = -hd maps to +Z riverfront)
+  shape.moveTo(-hw + r, -hd);
+  // Sweeping riverfront cantilevered convex curve bowing toward Saigon River (+Z)
+  shape.bezierCurveTo(
+    -hw * 0.45, -(hd + frontFlare),
+    hw * 0.45, -(hd + frontFlare),
+    hw - r, -hd
+  );
+  // Smooth South-East curved balcony corner
+  shape.quadraticCurveTo(hw + sideFlare * 0.35, -hd, hw + sideFlare * 0.35, -hd + r);
+  // Gentle sculptural convex curve along East facade (+X)
+  shape.quadraticCurveTo(hw + sideFlare, 0, hw, hd - r);
+  // North-East corner
+  shape.quadraticCurveTo(hw, hd, hw - r, hd);
+  // Subtle curved North edge (-Z facing District 1)
+  shape.quadraticCurveTo(0, hd + frontFlare * 0.38, -hw + r, hd);
+  // North-West corner
+  shape.quadraticCurveTo(-hw, hd, -hw, hd - r);
+  // Gentle sculptural convex curve along West facade (-X)
+  shape.quadraticCurveTo(-(hw + sideFlare), 0, -(hw + sideFlare * 0.35), -hd + r);
+  // Smooth South-West corner close
+  shape.quadraticCurveTo(-(hw + sideFlare * 0.35), -hd, -hw + r, -hd);
+  return shape;
+}
+
+/**
+ * Builds a sweeping Zaha Hadid / Foster+Partners cantilevered curved balcony slab.
+ */
+export function createSculptedWaveSlabGeometry(
+  width: number,
+  depth: number,
+  thickness: number,
+  cornerRadius: number,
+  frontFlare = 0.58,
+  sideFlare = 0.22,
+  bevelSize = 0.03
+): THREE.BufferGeometry {
+  const shape = createSweepingCurvedBalconyShape(
+    Math.max(0.4, width - bevelSize * 2),
+    Math.max(0.4, depth - bevelSize * 2),
+    Math.max(0.08, cornerRadius - bevelSize),
+    frontFlare,
+    sideFlare
+  );
+  const extrudeDepth = Math.max(0.02, thickness - bevelSize * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: extrudeDepth,
+    bevelEnabled: true,
+    bevelThickness: bevelSize,
+    bevelSize,
+    bevelSegments: 1,
+    curveSegments: 6,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.center();
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, (x + z) * 0.22, (y + z * 0.5) * 0.22);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Builds a matching sweeping curved glass balustrade / champagne-titanium handrail ring
+ * following the exact cantilevered curved balcony perimeter.
+ */
+export function createSculptedWaveBalustradeGeometry(
+  width: number,
+  depth: number,
+  height: number,
+  cornerRadius: number,
+  frontFlare = 0.58,
+  sideFlare = 0.22,
+  thickness = 0.045
+): THREE.BufferGeometry {
+  const outer = createSweepingCurvedBalconyShape(width, depth, cornerRadius, frontFlare, sideFlare);
+  const inner = createSweepingCurvedBalconyShape(
+    Math.max(0.4, width - thickness * 2),
+    Math.max(0.4, depth - thickness * 2),
+    Math.max(0.06, cornerRadius - thickness),
+    Math.max(0.04, frontFlare - thickness * 0.7),
+    Math.max(0.02, sideFlare - thickness * 0.6)
+  );
+  outer.holes.push(inner);
+
+  const geo = new THREE.ExtrudeGeometry(outer, {
+    depth: height,
+    bevelEnabled: false,
+    curveSegments: 6,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+/**
+ * Creates organic multi-layered cascading tropical sky-garden foliage clusters
+ * with sunlit chartreuse-to-emerald vertex colors for Levels 12, 14, 20, 28 & boardwalk planters.
+ */
+export function createSkyGardenFoliageClusterGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const tufts: Array<[number, number, number, number, number, number]> = [
+    [0.0, 0.24, 0.0, 0.44, 0.26, 0.36],
+    [-0.30, 0.16, 0.14, 0.34, 0.22, 0.28],
+    [0.32, 0.18, 0.10, 0.36, 0.24, 0.30],
+    [0.08, 0.12, 0.26, 0.32, 0.20, 0.26],
+    [-0.14, 0.28, -0.10, 0.28, 0.22, 0.26],
+  ];
+  for (let c = 0; c < tufts.length; c += 1) {
+    const [cx, cy, cz, rx, ry, rz] = tufts[c];
+    const g = new THREE.SphereGeometry(1, 6, 5);
+    const pos = g.getAttribute('position');
+    const cols = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i += 1) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const n = 1 + 0.16 * Math.sin(vx * 5.8 + c * 2.1) * Math.cos(vz * 5.2 - c);
+      pos.setXYZ(i, cx + vx * rx * n, cy + vy * ry * n, cz + vz * rz * n);
+      const upLit = Math.min(1, Math.max(0, (vy + 0.9) / 1.8));
+      // Rich deep botanical rainforest emerald -> sunlit leaf highlight (zero neon cartoon green!)
+      cols[i * 3] = 0.24 + 0.34 * upLit;
+      cols[i * 3 + 1] = 0.48 + 0.40 * upLit;
+      cols[i * 3 + 2] = 0.22 + 0.20 * upLit;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    g.computeVertexNormals();
+    parts.push(g);
+  }
+  return safeMergeGeometries(parts, true);
+}
+
+/**
  * Builds a smooth curved glass balustrade ring + recessed balcony parapet following
  * the tower's rounded-chamfer perimeter.
  */
@@ -251,7 +403,7 @@ export function createRoyalPalmGeometries(): {
   shaft.translate(0.06, 2.98, 0.02);
   const trunkGeo = safeMergeGeometries([trunkTube, shaft]);
 
-  // 2. 10 Arched compound curved palm fronds (2 tiers: 6 lower drooping + 4 upper ascending)
+  // 2. 14 Arched multi-tier compound curved palm fronds (3 lush tiers: 6 sweeping lower + 5 arching mid + 3 ascending upper)
   const frondPieces: THREE.BufferGeometry[] = [];
   const crownOrigin = new THREE.Vector3(0.06, 3.16, 0.02);
 
@@ -260,17 +412,19 @@ export function createRoyalPalmGeometries(): {
     length: number,
     rise: number,
     droop: number,
-    maxHalfWidth: number
+    maxHalfWidth: number,
+    tierLight: number
   ): THREE.BufferGeometry => {
-    const segs = 4;
+    const segs = 5;
     const verts: number[] = [];
     const uvs: number[] = [];
+    const cols: number[] = [];
     const cosA = Math.cos(azimuth);
     const sinA = Math.sin(azimuth);
 
     const sampleSpine = (u: number) => {
       const r = u * length;
-      const y = Math.sin(u * Math.PI * 0.72) * rise - u * u * droop;
+      const y = Math.sin(u * Math.PI * 0.74) * rise - u * u * droop;
       return {
         x: crownOrigin.x + cosA * r,
         y: crownOrigin.y + y,
@@ -281,55 +435,66 @@ export function createRoyalPalmGeometries(): {
     const sideX = -sinA;
     const sideZ = cosA;
 
+    const pushColor = (u: number, isEdge: boolean) => {
+      // Deep lush tropical palm emerald AO (darker core near crownshaft, vibrant sunlit emerald along frond)
+      const sun = tierLight * (0.58 + 0.42 * u) * (isEdge ? 1.05 : 0.86);
+      cols.push(0.28 * sun, 0.72 * sun, 0.24 * sun);
+    };
+
     for (let s = 0; s < segs; s += 1) {
       const u0 = s / segs;
       const u1 = (s + 1) / segs;
       const p0 = sampleSpine(u0);
       const p1 = sampleSpine(u1);
-      const w0 = Math.sin(Math.pow(u0, 0.65) * Math.PI) * maxHalfWidth;
-      const w1 = Math.sin(Math.pow(u1, 0.65) * Math.PI) * maxHalfWidth;
-      const vDip0 = -w0 * 0.28;
-      const vDip1 = -w1 * 0.28;
+      const w0 = Math.sin(Math.pow(u0, 0.62) * Math.PI) * maxHalfWidth;
+      const w1 = Math.sin(Math.pow(u1, 0.62) * Math.PI) * maxHalfWidth;
+      const vDip0 = -w0 * 0.30;
+      const vDip1 = -w1 * 0.30;
 
-      // Left leaflet plane (spine -> left edge)
       const l0 = [p0.x + sideX * w0, p0.y + vDip0, p0.z + sideZ * w0];
       const l1 = [p1.x + sideX * w1, p1.y + vDip1, p1.z + sideZ * w1];
-      // Right leaflet plane (spine -> right edge)
       const r0 = [p0.x - sideX * w0, p0.y + vDip0, p0.z - sideZ * w0];
       const r1 = [p1.x - sideX * w1, p1.y + vDip1, p1.z - sideZ * w1];
 
-      // Left blade (double-sided visual thickness via V-angle)
       verts.push(
         p0.x, p0.y, p0.z, l0[0], l0[1], l0[2], p1.x, p1.y, p1.z,
         p1.x, p1.y, p1.z, l0[0], l0[1], l0[2], l1[0], l1[1], l1[2]
       );
       uvs.push(u0, 0.5, u0, 0, u1, 0.5, u1, 0.5, u0, 0, u1, 0);
+      pushColor(u0, false); pushColor(u0, true); pushColor(u1, false);
+      pushColor(u1, false); pushColor(u0, true); pushColor(u1, true);
 
-      // Right blade
       verts.push(
         p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, r0[0], r0[1], r0[2],
         p1.x, p1.y, p1.z, r1[0], r1[1], r1[2], r0[0], r0[1], r0[2]
       );
       uvs.push(u0, 0.5, u1, 0.5, u0, 1, u1, 0.5, u1, 1, u0, 1);
+      pushColor(u0, false); pushColor(u1, false); pushColor(u0, true);
+      pushColor(u1, false); pushColor(u1, true); pushColor(u0, true);
     }
 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     g.computeVertexNormals();
     return g;
   };
 
   for (let i = 0; i < 6; i += 1) {
-    const az = (i / 6) * Math.PI * 2 + 0.2;
-    frondPieces.push(buildSingleFrond(az, 1.38 + (i % 2) * 0.14, 0.44, 0.62, 0.30));
+    const az = (i / 6) * Math.PI * 2 + 0.15;
+    frondPieces.push(buildSingleFrond(az, 1.48 + (i % 2) * 0.15, 0.36, 0.72, 0.32, 0.84));
   }
-  for (let i = 0; i < 4; i += 1) {
-    const az = (i / 4) * Math.PI * 2 + 0.58;
-    frondPieces.push(buildSingleFrond(az, 1.05, 0.68, 0.22, 0.24));
+  for (let i = 0; i < 5; i += 1) {
+    const az = (i / 5) * Math.PI * 2 + 0.45;
+    frondPieces.push(buildSingleFrond(az, 1.32, 0.62, 0.42, 0.28, 0.98));
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const az = (i / 3) * Math.PI * 2 + 0.92;
+    frondPieces.push(buildSingleFrond(az, 0.96, 0.84, 0.14, 0.22, 1.12));
   }
 
-  const frondsGeo = safeMergeGeometries(frondPieces);
+  const frondsGeo = safeMergeGeometries(frondPieces, true);
   return { trunkGeo, frondsGeo };
 }
 
@@ -827,51 +992,62 @@ export function createDistrictSkyscraperTypologies(): [
   THREE.BufferGeometry,
   THREE.BufferGeometry
 ] {
-  // Typology 0: Stepped Ziggurat Setback with Crown Fin
-  const t0a = new THREE.BoxGeometry(1.0, 0.72, 0.92);
-  t0a.translate(0, 0.36, 0);
-  const t0b = new THREE.BoxGeometry(0.76, 0.22, 0.72);
-  t0b.translate(0, 0.83, 0);
+  // Typology 0: Stepped Ziggurat Setback with Vertical Accent Fins & Illuminated Crown Lantern
+  const t0a = new THREE.BoxGeometry(1.0, 0.68, 0.90);
+  t0a.translate(0, 0.34, 0);
+  const t0b = new THREE.BoxGeometry(0.76, 0.24, 0.70);
+  t0b.translate(0, 0.80, 0);
   const t0c = new THREE.BoxGeometry(0.46, 0.08, 0.46);
   t0c.translate(0, 0.96, 0);
-  const geo0 = safeMergeGeometries([t0a, t0b, t0c]);
+  const t0finL = new THREE.BoxGeometry(0.08, 0.92, 0.96);
+  t0finL.translate(-0.46, 0.46, 0);
+  const t0finR = new THREE.BoxGeometry(0.08, 0.92, 0.96);
+  t0finR.translate(0.46, 0.46, 0);
+  const geo0 = safeMergeGeometries([t0a, t0b, t0c, t0finL, t0finR]);
 
-  // Typology 1: Diagonal Chamfered Wedge Glass Tower
+  // Typology 1: Diagonal Chamfered Wedge Glass Tower with Sculpted Vertical Spine
   const t1 = new THREE.BoxGeometry(0.95, 1.0, 0.88, 1, 6, 1);
   t1.translate(0, 0.5, 0);
   const p1 = t1.getAttribute('position');
   for (let i = 0; i < p1.count; i += 1) {
     const y = p1.getY(i);
-    if (y > 0.74) {
-      const f = (y - 0.74) / 0.26;
+    if (y > 0.72) {
+      const f = (y - 0.72) / 0.28;
       const z = p1.getZ(i);
       if (z > 0) {
-        p1.setY(i, y - f * 0.14);
+        p1.setY(i, y - f * 0.16);
       }
-      p1.setX(i, p1.getX(i) * (1 - f * 0.12));
+      p1.setX(i, p1.getX(i) * (1 - f * 0.14));
     }
   }
   t1.computeVertexNormals();
+  const t1Spine = new THREE.BoxGeometry(0.10, 0.98, 0.94);
+  t1Spine.translate(0, 0.49, 0);
+  const geo1 = safeMergeGeometries([t1, t1Spine]);
 
-  // Typology 2: Sculpted Chamfered-Corner High-Rise with Roof Mechanical Crown
-  const s2 = createChamferedRectShape(0.98, 0.86, 0.22);
-  const t2a = new THREE.ExtrudeGeometry(s2, { depth: 0.90, bevelEnabled: false, curveSegments: 6 });
+  // Typology 2: Sculpted Chamfered-Corner High-Rise with Sky-Deck Setback & Roof Crown
+  const s2 = createChamferedRectShape(0.98, 0.86, 0.24);
+  const t2a = new THREE.ExtrudeGeometry(s2, { depth: 0.76, bevelEnabled: false, curveSegments: 6 });
   t2a.rotateX(-Math.PI / 2);
-  const s2Top = createChamferedRectShape(0.74, 0.64, 0.16);
-  const t2b = new THREE.ExtrudeGeometry(s2Top, { depth: 0.10, bevelEnabled: false, curveSegments: 6 });
+  const s2Mid = createChamferedRectShape(0.84, 0.74, 0.20);
+  const t2b = new THREE.ExtrudeGeometry(s2Mid, { depth: 0.16, bevelEnabled: false, curveSegments: 6 });
   t2b.rotateX(-Math.PI / 2);
-  t2b.translate(0, 0.90, 0);
-  const geo2 = safeMergeGeometries([t2a, t2b]);
+  t2b.translate(0, 0.76, 0);
+  const s2Top = createChamferedRectShape(0.62, 0.54, 0.14);
+  const t2c = new THREE.ExtrudeGeometry(s2Top, { depth: 0.08, bevelEnabled: false, curveSegments: 6 });
+  t2c.rotateX(-Math.PI / 2);
+  t2c.translate(0, 0.92, 0);
+  const geo2 = safeMergeGeometries([t2a, t2b, t2c]);
 
-  // Typology 3: Twin-Blade Architectural Podium + Linked Crown Bridge
-  const t3p = new THREE.BoxGeometry(1.06, 0.18, 0.92);
-  t3p.translate(0, 0.09, 0);
-  const t3l = new THREE.BoxGeometry(0.42, 0.82, 0.78);
-  t3l.translate(-0.26, 0.59, 0);
-  const t3r = new THREE.BoxGeometry(0.42, 0.76, 0.78);
-  t3r.translate(0.26, 0.56, 0);
-  const t3b = new THREE.BoxGeometry(0.56, 0.08, 0.56);
-  t3b.translate(0, 0.88, 0);
+  // Typology 3: Twin-Blade Architectural Podium + Linked Sky-Crown Bridge
+  const t3p = new THREE.BoxGeometry(1.06, 0.16, 0.92);
+  t3p.translate(0, 0.08, 0);
+  const t3l = new THREE.BoxGeometry(0.42, 0.84, 0.78);
+  t3l.translate(-0.27, 0.58, 0);
+  const t3r = new THREE.BoxGeometry(0.42, 0.78, 0.78);
+  t3r.translate(0.27, 0.55, 0);
+  const t3b = new THREE.BoxGeometry(0.64, 0.08, 0.58);
+  t3b.translate(0, 0.89, 0);
   const geo3 = safeMergeGeometries([t3p, t3l, t3r, t3b]);
 
   // Remap horizontal roof faces (|normal.y| > 0.65) to unlit mullion corner UV (0.015, 0.015)
@@ -889,7 +1065,7 @@ export function createDistrictSkyscraperTypologies(): [
     return g;
   };
 
-  return [maskRoofUvs(geo0), maskRoofUvs(t1), maskRoofUvs(geo2), maskRoofUvs(geo3)];
+  return [maskRoofUvs(geo0), maskRoofUvs(geo1), maskRoofUvs(geo2), maskRoofUvs(geo3)];
 }
 
 /**
