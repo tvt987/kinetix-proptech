@@ -233,3 +233,10 @@ export const TransitIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style 
     <path d="M6 11h12M9 14.2h.01M15 14.2h.01M8 20l2-3M16 20l-2-3" strokeLinecap="round" />
   </svg>
 );
+
+export const DocumentIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className={className} style={style} aria-hidden="true">
+    <path d="M6 3.5h8.5L19 8v12.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.5V5a1.5 1.5 0 0 1 1-1.5Z" strokeLinejoin="round" />
+    <path d="M14 3.5V8h5M8.5 12h7M8.5 15.5h7M8.5 19h4.5" strokeLinecap="round" />
+  </svg>
+);

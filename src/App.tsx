@@ -80,6 +80,9 @@ const ReservationDepositModal = lazy(() =>
 const PrintableDossier = lazy(() =>
   import('./components/PrintableDossier').then((m) => ({ default: m.PrintableDossier }))
 );
+const ProjectDocsDrawer = lazy(() =>
+  import('./components/ProjectDocsDrawer').then((m) => ({ default: m.ProjectDocsDrawer }))
+);
 
 const VALID_UNIT_IDS = RESIDENCES_36.map((u) => u.id);
 const ESCROW_HOLDS_V6_KEY = 'kinetix_v6_active_escrow_holds';
@@ -203,15 +206,17 @@ export const App: React.FC = () => {
   // Slide-over drawers & modals (NEVER unmount the persistent 3D stage!)
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isVaultOpen, setIsVaultOpen] = useState(false);
+  const [isDocsOpen, setIsDocsOpen] = useState(false);
   const [escrowModalUnitId, setEscrowModalUnitId] = useState<string | null>(null);
   const [unlockedAllStudios, setUnlockedAllStudios] = useState(false);
 
   useEffect(() => {
-    const anyOverlayOpen = isCompareOpen || isVaultOpen || Boolean(escrowModalUnitId);
+    const anyOverlayOpen =
+      isCompareOpen || isVaultOpen || isDocsOpen || Boolean(escrowModalUnitId);
     window.dispatchEvent(
       new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyOverlayOpen } })
     );
-  }, [isCompareOpen, isVaultOpen, escrowModalUnitId]);
+  }, [isCompareOpen, isVaultOpen, isDocsOpen, escrowModalUnitId]);
 
   // Vietnam 5-Bank Finance Workbench Controls
   const [financeControls, setFinanceControls] = useState<VietnamFinanceControlsState>({
@@ -474,6 +479,7 @@ export const App: React.FC = () => {
         vaultCount={vaultCount}
         onOpenCompare={() => setIsCompareOpen(true)}
         onOpenVault={() => setIsVaultOpen(true)}
+        onOpenDocs={() => setIsDocsOpen(true)}
         onJumpSection={jumpToSection}
       />
 
@@ -686,6 +692,19 @@ export const App: React.FC = () => {
             lang={lang}
             onClose={() => setEscrowModalUnitId(null)}
             onSubmitEscrowLock={handleSubmitEscrowLock}
+          />
+        </Suspense>
+      )}
+
+      {/* Lazy-Loaded Interactive 4-File Engineering Dossier & Docs Reader */}
+      {isDocsOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            isOpen={isDocsOpen}
+            onClose={() => setIsDocsOpen(false)}
+            lang={lang}
+            theme={theme}
+            hideLauncher
           />
         </Suspense>
       )}

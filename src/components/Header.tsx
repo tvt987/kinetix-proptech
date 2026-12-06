@@ -4,6 +4,7 @@ import type { Language, ThemeMode } from '../types/proptech';
 import {
   CloseIcon,
   CompareIcon,
+  DocumentIcon,
   KinetixMark,
   MoonIcon,
   SunIcon,
@@ -23,6 +24,7 @@ export interface HeaderProps {
   vaultCount: number;
   onOpenCompare: () => void;
   onOpenVault: () => void;
+  onOpenDocs: () => void;
   onJumpSection: (id: string) => void;
 }
 
@@ -41,6 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   vaultCount,
   onOpenCompare,
   onOpenVault,
+  onOpenDocs,
   onJumpSection,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -228,6 +231,28 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <VaultIcon className="h-3.5 w-3.5 text-[#E4BD6F]" />
             <span className="font-mono-tabular">{vaultCount}</span>
+          </button>
+
+          {/* Engineering Dossier & Docs Pill */}
+          <button
+            type="button"
+            onClick={onOpenDocs}
+            data-testid="project-docs-launcher"
+            title={isVi ? 'Mở Tài Liệu Kỹ Thuật & Kiến Trúc (4 tệp)' : 'Open Project Documentation & Architecture (4 docs)'}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2 py-1 text-[10px] font-semibold tracking-[0.08em] uppercase transition-colors hover:border-[#E4BD6F]"
+            style={{
+              borderColor: 'rgba(228,189,111,0.52)',
+              backgroundColor: 'rgba(228,189,111,0.14)',
+              color: '#F8F5EE',
+            }}
+          >
+            <DocumentIcon className="h-3.5 w-3.5 shrink-0 text-[#E4BD6F]" />
+            <span className="font-mono-tabular hidden xl:inline">
+              {isVi ? 'Tài Liệu' : 'Docs & Tech'}
+            </span>
+            <span className="font-mono-tabular xl:hidden">
+              {isVi ? 'Docs' : 'Docs'}
+            </span>
           </button>
 
           {/* Mobile Drawer Trigger */}
