@@ -959,72 +959,8 @@ export function buildKinetixTower(
   const portalGlow = new THREE.Mesh(portalGlowGeo, warmCoveLedMat);
   portalGlow.position.set(0, TOWER_CROWN_ROOF_Y + 0.14, -0.45);
 
-  // Illuminated Cantilevered Circular Rooftop Helipad protruding gracefully on East-SE Crown Wing!
-  const helipadGroup = new THREE.Group();
-  helipadGroup.position.set(2.92, TOWER_CROWN_ROOF_Y + 0.48, 0.35);
-
-  const heliPadBase = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(1.24, 1.10, 0.18, 24)),
-    poolCopingMat
-  );
-  heliPadBase.castShadow = true;
-
-  const heliRim = new THREE.Mesh(
-    registry.track(new THREE.TorusGeometry(1.22, 0.055, 8, 28)),
-    flutedBronzeMat
-  );
-  heliRim.rotation.x = Math.PI / 2;
-  heliRim.position.y = 0.06;
-
-  const heliRingMat = registerClipped(
-    new THREE.MeshStandardMaterial({
-      color: 0xfff8e6,
-      emissive: new THREE.Color('#FFE299'),
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-      toneMapped: false,
-    })
-  );
-  const heliAimRing = new THREE.Mesh(
-    registry.track(new THREE.RingGeometry(0.76, 0.90, 24)),
-    heliRingMat
-  );
-  heliAimRing.rotation.x = -Math.PI / 2;
-  heliAimRing.position.y = 0.098;
-
-  // Crisp glowing 'H' helipad emblem (3 thin bars)
-  const hBarL = new THREE.Mesh(registry.track(new THREE.BoxGeometry(0.12, 0.02, 0.72)), heliRingMat);
-  hBarL.position.set(-0.24, 0.10, 0);
-  const hBarR = new THREE.Mesh(registry.track(new THREE.BoxGeometry(0.12, 0.02, 0.72)), heliRingMat);
-  hBarR.position.set(0.24, 0.10, 0);
-  const hBarC = new THREE.Mesh(registry.track(new THREE.BoxGeometry(0.48, 0.02, 0.12)), heliRingMat);
-  hBarC.position.set(0, 0.10, 0);
-
-  // Cantilever champagne-titanium structural under-truss anchoring helipad cleanly to crown shaft
-  const heliStrutA = new THREE.Mesh(registry.track(new THREE.CylinderGeometry(0.065, 0.085, 1.95, 8)), flutedBronzeMat);
-  heliStrutA.position.set(-0.78, -0.58, 0.30);
-  heliStrutA.rotation.z = -0.78;
-  const heliStrutB = new THREE.Mesh(registry.track(new THREE.CylinderGeometry(0.065, 0.085, 1.95, 8)), flutedBronzeMat);
-  heliStrutB.position.set(-0.78, -0.58, -0.30);
-  heliStrutB.rotation.z = -0.78;
-
-  // 8 Perimeter Emerald-Gold Helipad Guide Lights (InstancedMesh)
-  const heliLightGeo = registry.track(new THREE.SphereGeometry(0.058, 6, 5));
-  const heliLightMat = registerClipped(
-    new THREE.MeshBasicMaterial({ color: 0x34d399, toneMapped: false })
-  );
-  const heliLights = new THREE.InstancedMesh(heliLightGeo, heliLightMat, 8);
-  for (let i = 0; i < 8; i += 1) {
-    const ang = (i / 8) * Math.PI * 2;
-    dummy.position.set(Math.cos(ang) * 1.18, 0.11, Math.sin(ang) * 1.18);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    heliLights.setMatrixAt(i, dummy.matrix);
-  }
-  heliLights.instanceMatrix.needsUpdate = true;
-
-  helipadGroup.add(heliPadBase, heliRim, heliAimRing, hBarL, hBarR, hBarC, heliStrutA, heliStrutB, heliLights);
+  // Wave 18: Interactive Cantilevered Sky-Helipad, VIP Sky-Bridge & Executive eVTOL
+  // are mounted dynamically by `livingSkyTowerActors.ts` with dynamic amber/emerald beacons.
 
   // Slender champagne-titanium lightning/aviation spire + red obstruction beacon
   const spireGeo = registry.track(new THREE.CylinderGeometry(0.022, 0.075, 2.1, 8));
@@ -1042,7 +978,7 @@ export function buildKinetixTower(
   const beaconMesh = new THREE.Mesh(registry.track(new THREE.SphereGeometry(0.10, 10, 8)), beaconMat);
   beaconMesh.position.set(0, TOWER_CROWN_ROOF_Y + 4.52, -0.45);
 
-  // Group rooftop crown assembly so Cutaway mode cleanly hides rooftop infinity pool, arch & helipad!
+  // Group rooftop crown assembly so Cutaway mode cleanly hides rooftop infinity pool & arch!
   const rooftopCrownGroup = new THREE.Group();
   rooftopCrownGroup.name = 'kinetix-rooftop-crown';
   rooftopCrownGroup.add(
@@ -1052,7 +988,6 @@ export function buildKinetixTower(
     portalArch,
     portalSecondary,
     portalGlow,
-    helipadGroup,
     spireMesh,
     beaconMesh
   );

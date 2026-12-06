@@ -35,6 +35,17 @@ import {
 import { buildKinetixTower } from '../graphics/kinetixTowerBuilder';
 import { buildKinetixCutaway } from '../graphics/kinetixCutawayBuilder';
 import { buildKinetixEnvironment } from '../graphics/kinetixEnvironmentBuilder';
+import { buildLivingSkyTowerActors } from '../graphics/livingSkyTowerActors';
+import {
+  HELIPAD_FLIGHT_PHASES,
+  advanceHelipadDirector,
+  createInitialHelipadDirectorState,
+  evaluateHelipadChoreography,
+  selectHelipadPhase,
+  toggleHelipadAutoCycle,
+  type HelipadFlightDirectorState,
+  type HelipadFlightPhase,
+} from '../engines/helipadFlightDirector';
 
 interface ProjectedComparePin {
   unitId: string;
@@ -78,12 +89,22 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     tier: 'high-gpu' | 'balanced-swiftshader';
     metroSpeedKmh: number;
     metroStation: string;
+    aircraftAltM: number;
+    isLanded: boolean;
+    activePhase: HelipadFlightPhase;
+    liftFloor: number;
   }>({
     fps: 60,
     tier: 'high-gpu',
     metroSpeedKmh: 74,
     metroStation: 'Thao Dien · An Phu',
+    aircraftAltM: 12.6,
+    isLanded: false,
+    activePhase: 'approach',
+    liftFloor: 16,
   });
+  const [flightPhaseUi, setFlightPhaseUi] = useState<HelipadFlightPhase>('approach');
+  const [autoCycleFlight, setAutoCycleFlight] = useState<boolean>(true);
   const [comparePins2D, setComparePins2D] = useState<ProjectedComparePin[]>([]);
   const [sightlineBadges2D, setSightlineBadges2D] = useState<ProjectedSightlineBadge[]>([]);
   const [hoverCallout2D, setHoverCallout2D] = useState<ProjectedHoverCallout | null>(null);
@@ -110,6 +131,10 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     dragStartX: 0,
     dragStartY: 0,
     dragMovedPx: 0,
+    directorState: createInitialHelipadDirectorState() as HelipadFlightDirectorState,
+    flightCameraFocus: false,
+    flightFocusNeedsLeap: false,
+    requestFrame: null as (() => void) | null,
     onSelectUnit,
     onHoverUnit,
   });
@@ -129,6 +154,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
   // Smoothly align orbit framing when switching camera modes
   useEffect(() => {
     const lr = liveRef.current;
+    lr.flightCameraFocus = false;
     if (state.cameraMode === 'balcony-pov') {
       lr.povYawOffsetRad = 0;
       lr.povPitchOffsetRad = 0;
@@ -145,11 +171,14 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
   }, [state.cameraMode]);
 
   const handleZoomDelta = useCallback((delta: number) => {
+    liveRef.current.flightCameraFocus = false;
     liveRef.current.orbitDistance = Math.min(52, Math.max(18, liveRef.current.orbitDistance + delta));
+    liveRef.current.requestFrame?.();
   }, []);
 
   const handleResetCamera = useCallback(() => {
     const lr = liveRef.current;
+    lr.flightCameraFocus = false;
     lr.orbitAzimuthRad = DEFAULT_ORBIT_AZIMUTH;
     lr.orbitElevationRad = DEFAULT_ORBIT_ELEVATION;
     lr.orbitDistance = DEFAULT_ORBIT_DISTANCE;
@@ -161,7 +190,35 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     if (lr.state.cutawayFloor !== null) {
       onChangeCutawayFloor(null);
     }
+    lr.requestFrame?.();
   }, [onChangeCameraMode, onChangeCutawayFloor]);
+
+  const handleSelectFlightPhase = useCallback(
+    (phase: HelipadFlightPhase) => {
+      const lr = liveRef.current;
+      lr.directorState = selectHelipadPhase(lr.directorState, phase, true);
+      setFlightPhaseUi(phase);
+      setAutoCycleFlight(false);
+      // Exit cutaway so rooftop helipad & eVTOL are immediately visible when selecting a flight phase
+      if (lr.state.cutawayFloor !== null) {
+        onChangeCutawayFloor(null);
+      }
+      if (lr.state.cameraMode === 'cutaway' || lr.state.cameraMode === 'balcony-pov') {
+        onChangeCameraMode('aerial');
+      }
+      lr.flightCameraFocus = true;
+      lr.flightFocusNeedsLeap = true;
+      lr.requestFrame?.();
+    },
+    [onChangeCameraMode, onChangeCutawayFloor]
+  );
+
+  const handleToggleAutoCycle = useCallback(() => {
+    const lr = liveRef.current;
+    lr.directorState = toggleHelipadAutoCycle(lr.directorState);
+    setAutoCycleFlight(lr.directorState.autoCycle);
+    lr.requestFrame?.();
+  }, []);
 
   // Wire global keyboard studio controls (Space pause / R reset)
   useEffect(() => {
@@ -231,6 +288,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         },
         antialias: true,
         alpha: false,
+        swiftshaderMinFrameIntervalMs: 240,
       });
     } catch {
       setWebglFailed(true);
@@ -370,6 +428,20 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     );
     scene.add(environment.group);
 
+    // Wave 18: Mount Living World — Executive eVTOL, Cantilevered Helipad, VIP Actors,
+    // Twin Glass Panoramic Elevators, Promenade Residents & Saigon Riverside Boulevard EVs
+    const livingActors = buildLivingSkyTowerActors(
+      {
+        travertine: travertinePbr,
+        bronze: bronzePbr,
+        concrete: concretePbr,
+      },
+      runtime.registry
+    );
+    scene.add(livingActors.group);
+
+    liveRef.current.requestFrame = () => runtime.requestImmediateFrame();
+
     // Apply initial 09:30 Saigon Azure Daylight IBL & camera pose BEFORE frame 1!
     const initKitAtmo = diurnalPmrem.applyToScene(
       scene,
@@ -469,6 +541,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
           lr.povYawOffsetRad = Math.max(-0.82, Math.min(0.82, lr.povYawOffsetRad - dx * 0.0045));
           lr.povPitchOffsetRad = Math.max(-0.32, Math.min(0.35, lr.povPitchOffsetRad - dy * 0.0035));
         } else {
+          lr.flightCameraFocus = false;
           lr.orbitAzimuthRad -= dx * 0.0068;
           lr.orbitElevationRad = Math.max(0.12, Math.min(0.86, lr.orbitElevationRad + dy * 0.005));
         }
@@ -518,6 +591,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
       e.preventDefault();
+      liveRef.current.flightCameraFocus = false;
       liveRef.current.orbitDistance = Math.min(
         52,
         Math.max(18, liveRef.current.orbitDistance + e.deltaY * 0.022)
@@ -687,7 +761,33 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         scratchVecB: scratch.vec3B,
       });
 
-      // 5) Exponentially damped cinematic camera transition across all 6 modes
+      // 4b) Wave 18 Living World: Executive eVTOL, Helipad Beacons, VIP Actors, Elevators & Boulevard EVs
+      const stepDt = dt * motionScale;
+      const maxDirectorDt = runtime.renderTier === 'balanced-swiftshader' ? 0.14 : 0.05;
+      if (lr.flightFocusNeedsLeap && runtime.renderTier === 'balanced-swiftshader' && lr.directorState.activePhase === 'touchdown') {
+        // Guarantee SwiftShader software-rasterizer settles flush on the rooftop H pad within fast QA captures
+        lr.directorState = {
+          ...lr.directorState,
+          phaseElapsedSec: Math.max(lr.directorState.phaseElapsedSec, 0.95),
+        };
+      }
+      lr.directorState = advanceHelipadDirector(lr.directorState, stepDt, maxDirectorDt);
+      const choreography = evaluateHelipadChoreography(lr.directorState);
+      livingActors.updateFrame({
+        choreography,
+        dt: Math.min(0.05, stepDt),
+        elapsedSec: simElapsedSec,
+        isCutawayActive: effectiveCutaway !== null,
+        nightFactor: cachedSaigonAtmo.nightFactor,
+        scratchMatrix: scratch.mat4A,
+        scratchQuat: scratch.quatA,
+        scratchEuler,
+        scratchVecA: scratch.vec3A,
+        scratchVecB: scratch.vec3B,
+        scratchColor: scratch.colorA,
+      });
+
+      // 5) Exponentially damped cinematic camera transition across all 6 modes (+ optional Flight Focus)
       const preset = computeKinetixCameraPreset(
         st.cameraMode,
         unit,
@@ -700,7 +800,19 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
 
       const targetPos = scratch.vec3C;
       const targetLook = scratch.vec3D;
-      if (st.cameraMode === 'balcony-pov') {
+      let targetFov = preset.fov;
+
+      if (lr.flightCameraFocus && st.cameraMode === 'aerial' && effectiveCutaway === null) {
+        const cf = choreography.cameraFocus;
+        const cosEl = Math.cos(cf.elevationRad);
+        targetPos.set(
+          cf.targetX + Math.sin(cf.azimuthRad) * cosEl * cf.distance,
+          cf.targetY + Math.sin(cf.elevationRad) * cf.distance * 0.64,
+          cf.targetZ + Math.cos(cf.azimuthRad) * cosEl * cf.distance
+        );
+        targetLook.set(cf.targetX, cf.targetY, cf.targetZ);
+        targetFov = 45;
+      } else if (st.cameraMode === 'balcony-pov') {
         const baseDx = preset.target.x - preset.position.x;
         const baseDz = preset.target.z - preset.position.z;
         const baseYaw = Math.atan2(baseDx, baseDz) + lr.povYawOffsetRad;
@@ -717,12 +829,13 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
       }
 
       const cameraModeChanged = st.cameraMode !== lastCameraModeApplied;
-      if (cameraModeChanged) {
+      if (cameraModeChanged || lr.flightFocusNeedsLeap) {
         lastCameraModeApplied = st.cameraMode;
-        // On SwiftShader paced rendering, leap 75% toward the new mode preset immediately so fast mode clicks settle crisply!
+        lr.flightFocusNeedsLeap = false;
+        // On SwiftShader paced rendering, leap crisply toward the new preset so clicks settle fast!
         if (runtime.renderTier === 'balanced-swiftshader') {
-          camera.position.lerp(targetPos, 0.78);
-          currentLookTarget.lerp(targetLook, 0.78);
+          camera.position.lerp(targetPos, 0.9);
+          currentLookTarget.lerp(targetLook, 0.9);
         }
       }
 
@@ -731,8 +844,8 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
       dampVector3(currentLookTarget, targetLook, camDampSpeed, dt);
       camera.lookAt(currentLookTarget);
 
-      if (Math.abs(camera.fov - preset.fov) > 0.05) {
-        camera.fov = dampValue(camera.fov, preset.fov, camDampSpeed, dt);
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov = dampValue(camera.fov, targetFov, camDampSpeed, dt);
         camera.updateProjectionMatrix();
       }
       // Subtle frame-independent sky dome lock on camera position for infinite horizon depth
@@ -863,12 +976,22 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         const metrics = window.__TVT_STAGE_METRICS__;
         const nextFps = Math.round(metrics?.fpsRolling ?? 60);
         const nextStation = st.lang === 'vi' ? metro.nextStationVi : metro.nextStationEn;
+        const nextAltM = Math.round(choreography.aircraft.altitudeAbovePadM);
+        const nextLanded = choreography.aircraft.isLanded;
+        const nextPhase = choreography.phase;
+        const nextLiftFloor = choreography.elevators[0].floorApprox;
+
+        setFlightPhaseUi((prev) => (prev === nextPhase ? prev : nextPhase));
         setHudTelemetry((prev) => {
           if (
             prev.fps === nextFps &&
             prev.tier === runtime.renderTier &&
             prev.metroSpeedKmh === metro.speedKmh &&
-            prev.metroStation === nextStation
+            prev.metroStation === nextStation &&
+            prev.aircraftAltM === nextAltM &&
+            prev.isLanded === nextLanded &&
+            prev.activePhase === nextPhase &&
+            prev.liftFloor === nextLiftFloor
           ) {
             return prev;
           }
@@ -877,6 +1000,10 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
             tier: runtime.renderTier,
             metroSpeedKmh: metro.speedKmh,
             metroStation: nextStation,
+            aircraftAltM: nextAltM,
+            isLanded: nextLanded,
+            activePhase: nextPhase,
+            liftFloor: nextLiftFloor,
           };
         });
       }
@@ -890,6 +1017,7 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
     runtime.renderSingleFrame(0.016);
 
     return () => {
+      liveRef.current.requestFrame = null;
       if (atmoShadowDebounceTimer !== null) {
         window.clearTimeout(atmoShadowDebounceTimer);
       }
@@ -935,10 +1063,11 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
         </div>
       )}
 
-      {/* Compact Non-Overlapping Live 3D Telemetry & Zoom Controls (tucked bottom-left above command dock) */}
-      <div className="pointer-events-none absolute bottom-16 left-3 z-20 hidden items-center gap-1.5 lg:flex">
+      {/* Compact Non-Overlapping Live Telemetry, Zoom & Wave 18 Flight & Living Tower Bar */}
+      <div className="pointer-events-none absolute right-2 bottom-2 left-2 z-20 flex flex-wrap items-center gap-1.5 lg:right-[336px] lg:bottom-16 lg:left-3">
+        {/* Desktop FPS + Metro L1 Telemetry Pill */}
         <div
-          className="hud-glass font-mono-tabular pointer-events-auto inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[9.5px] font-semibold text-[#F8F5EE]"
+          className="hud-glass font-mono-tabular pointer-events-auto hidden items-center gap-1.5 rounded-sm border px-2 py-1 text-[9.5px] font-semibold text-[#F8F5EE] lg:inline-flex"
           data-testid="fps-telemetry-pill"
         >
           <span
@@ -949,10 +1078,11 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
           <span className="text-white/35">|</span>
           <span className="text-[#38BDF8]">METRO L1</span>
           <span className="text-[#E4BD6F]">{hudTelemetry.metroSpeedKmh} KM/H</span>
-          <span className="hidden text-[#CBD5E1] xl:inline">· {hudTelemetry.metroStation}</span>
+          <span className="hidden text-[#CBD5E1] 2xl:inline">· {hudTelemetry.metroStation}</span>
         </div>
 
-        <div className="hud-glass pointer-events-auto inline-flex items-center rounded-sm border text-[#F8F5EE]">
+        {/* Desktop Zoom + Reset Controls */}
+        <div className="hud-glass pointer-events-auto hidden items-center rounded-sm border text-[#F8F5EE] lg:inline-flex">
           <button
             type="button"
             onClick={() => handleZoomDelta(-4)}
@@ -977,6 +1107,101 @@ export const SaigonSkyTower3DStage: React.FC<SaigonSkyTower3DStageProps> = React
             className="font-mono-tabular cursor-pointer px-2 py-1 text-[9.5px] font-bold text-[#E4BD6F] uppercase hover:text-[#FAF8F4]"
           >
             RST
+          </button>
+        </div>
+
+        {/* Wave 18 Interactive Helipad Flight & Living Tower Choreography Bar (Single Responsive DOM!) */}
+        <div
+          className="hud-glass pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-sm border px-2 py-1 text-[#F8F5EE]"
+          role="group"
+          aria-label={isVi ? 'Điều khiển trực thăng & tháp sống động' : 'Helipad Flight & Living Tower Director'}
+          data-testid="helipad-flight-director-bar"
+        >
+          {/* Status Dot + Clean Rotor SVG + Live Helipad Altitude Badge */}
+          <div className="font-mono-tabular mr-0.5 inline-flex items-center gap-1.5 text-[9.5px] font-semibold">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{
+                backgroundColor:
+                  flightPhaseUi === 'touchdown' || flightPhaseUi === 'boarding'
+                    ? '#34D399'
+                    : '#F59E0B',
+              }}
+            />
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              className="h-3.5 w-3.5 shrink-0 text-[#E4BD6F]"
+              aria-hidden="true"
+            >
+              <path d="M3 5.5h14M10 5.5v3" strokeLinecap="round" />
+              <path d="M5.5 11.5h7a2.5 2.5 0 0 0 2.5-2.5v-.5h-6.5l-3 3Z" strokeLinejoin="round" />
+              <path d="M5 14.5h10M7.5 11.5v3M12.5 11.5v3" strokeLinecap="round" />
+            </svg>
+            <span className="hidden text-[#E4BD6F] uppercase sm:inline">
+              {hudTelemetry.isLanded
+                ? isVi
+                  ? 'SÂN ĐỖ H'
+                  : 'PAD H'
+                : `ALT ${hudTelemetry.aircraftAltM}m`}
+            </span>
+          </div>
+
+          {HELIPAD_FLIGHT_PHASES.map((phase) => {
+            const active = flightPhaseUi === phase.id;
+            const isEmerald = phase.id === 'touchdown' || phase.id === 'boarding';
+            return (
+              <button
+                key={phase.id}
+                type="button"
+                onClick={() => handleSelectFlightPhase(phase.id)}
+                data-testid={`flight-phase-${phase.id}`}
+                aria-pressed={active}
+                className="font-mono-tabular cursor-pointer whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[9px] font-semibold transition-colors sm:text-[9.5px]"
+                style={{
+                  borderColor: active
+                    ? isEmerald
+                      ? '#34D399'
+                      : '#E4BD6F'
+                    : 'rgba(255,255,255,0.16)',
+                  backgroundColor: active
+                    ? isEmerald
+                      ? 'rgba(16,185,129,0.24)'
+                      : 'rgba(228,189,111,0.24)'
+                    : 'transparent',
+                  color: active ? (isEmerald ? '#A7F3D0' : '#FEF3C7') : '#CBD5E1',
+                }}
+              >
+                {isVi ? phase.labelVi : phase.labelEn}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleToggleAutoCycle}
+            data-testid="flight-auto-cycle-toggle"
+            aria-pressed={autoCycleFlight}
+            className="font-mono-tabular inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[9px] font-semibold uppercase transition-colors sm:text-[9.5px]"
+            style={{
+              borderColor: autoCycleFlight ? '#38BDF8' : 'rgba(255,255,255,0.16)',
+              backgroundColor: autoCycleFlight ? 'rgba(56,189,248,0.2)' : 'transparent',
+              color: autoCycleFlight ? '#BAE6FD' : '#94A3B8',
+            }}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              className="h-2.5 w-2.5"
+              aria-hidden="true"
+            >
+              <path d="M13 8a5 5 0 1 1-1.4-3.5M13 3v2.5h-2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>{isVi ? 'Tự Động' : 'Auto'}</span>
           </button>
         </div>
       </div>
